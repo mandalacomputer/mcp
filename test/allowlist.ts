@@ -702,11 +702,9 @@ export const ALLOWED = new Set(V1_ROUTES.map(key));
  * be exercised; parameter exceptions stay separate.
  */
 export const UNIMPLEMENTED = new Set<string>([
-  // Guest identity tokens (OPL-6715). The token itself is fetched from inside
-  // a computer, which a tool here never is; the owner's switch is left to the
-  // dashboard and the SDKs, as minting keys is.
-  'GET computers/:id/guest-token',
-  'PUT computers/:id/guest-token',
+  // Guest identity tokens (OPL-6715) left this list in OPL-7035, reached by
+  // get_guest_token_setting and set_guest_token_setting. The token itself is
+  // fetched from inside a computer, which a tool here never is.
   // The credential gateway left this list in OPL-6246, reached by
   // list_credential_gateway_bindings, create_credential_gateway_binding and
   // delete_credential_gateway_binding.

@@ -335,6 +335,11 @@ export function codeAdvice(err: APIError): string | undefined {
       return 'this computer runs macOS and the account has not accepted Apple\u2019s macOS licence. Nothing was done, and sending it again answers the same until then: say that an owner of the account accepts the licence on the Billing page';
     case 'result_quota_exhausted':
       return `the computer\u2019s or the account\u2019s retained quota is full (${err.reason === 'account_quota' ? 'the account\u2019s' : err.reason === 'computer_quota' ? 'the computer\u2019s' : 'which one is in reason'}). Nothing was captured, and retrying does not help: it clears only when retained objects expire or are deleted. Call list_artifacts and list_results to see what is held, and delete_artifact or delete_result what is no longer needed`;
+    case 'result_capacity':
+      // Refused before anything was reserved, and it clears by itself: the
+      // platform's store or free space is full, too many captures or reads are
+      // in progress for the account, or a stalled transfer started a pause.
+      return `the retained-results store has no room for this right now (the platform's store or free space is full, this account has too many captures or retained reads in progress, or it is in the pause that follows a stalled capture). This was refused before anything was reserved: nothing was captured, published or read, so there is nothing to look for or clean up. It clears by itself: send the same call again ${retryWait(err.retryAfterMs)}`;
     case 'TRIAL_CREATE_PENDING':
       // The earlier create can be absent from list_computers while it is under
       // way (the platform refuses on it before it is listed), so the recovery
@@ -394,6 +399,7 @@ const CODE_STATUS: Readonly<Record<string, number>> = {
   STORAGE_OVER_PLAN: 402,
   MACOS_LICENCE_REQUIRED: 403,
   result_quota_exhausted: 409,
+  result_capacity: 429,
 };
 
 /**

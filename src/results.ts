@@ -285,6 +285,17 @@ export async function retainedCall(
         : undefined;
     if (quota && error instanceof APIError)
       return withErrorMetadata(refused(`Retained operation refused (HTTP 409): ${quota}.`), error);
+    // A full store or too many captures in progress is a 429 refused before
+    // anything was reserved, and it clears by itself after its Retry-After.
+    // Told "may have committed", a model would look for a capture that never
+    // happened and give up on one that succeeds a minute later.
+    const capacity =
+      error instanceof APIError && error.code === 'result_capacity' ? codeAdvice(error) : undefined;
+    if (capacity && error instanceof APIError)
+      return withErrorMetadata(
+        refused(`Retained operation refused (HTTP 429): ${capacity}.`),
+        error,
+      );
     if (error instanceof APIError)
       return withErrorMetadata(
         refused(

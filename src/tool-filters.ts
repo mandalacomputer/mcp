@@ -138,6 +138,8 @@ export const TOOL_TAGS = {
     'set_secret',
     'replace_secret',
     'delete_secret',
+    'get_guest_token_setting',
+    'set_guest_token_setting',
   ],
   ssh: [
     'list_ssh_keys',

@@ -249,7 +249,9 @@ credential in a model's context: minting and revoking API keys (above), and the
 three browser-connection routes (create, renew and revoke). A browser
 connection is a raw capability to drive the guest's browser; the TypeScript
 and Python SDKs' browser drivers create, renew and revoke it and keep it to
-themselves. Every other API operation has a tool. One body form is left out as
+themselves. Every other API operation has a tool, the switch for guest identity
+tokens included (`get_guest_token_setting`, `set_guest_token_setting`); the
+token itself is fetched from inside a computer, never by a tool. One body form is left out as
 well: the input route's batch, and with it the batch `wait_for` check, which
 exists only inside one. The input tools take one action per call, so a model
 sees each answer before it chooses the next.
@@ -361,6 +363,17 @@ then restart it. A bound computer runs,
 and its guest answers, a few seconds before its secrets land, so
 `wait_for_computer(until="guest")` on one also waits until they have;
 `get_computer` shows the gap as "its secrets are still on their way in".
+
+**Letting a program on the computer call the API without a key** —
+`get_guest_token_setting`, `set_guest_token_setting`. A program running on a
+computer can fetch a guest identity token from an address only the computer
+reaches; it works for one hour, reaches only that computer, at no more than the
+member role. Neither tool ever answers a token: they read and flip the switch.
+`get_guest_token_setting` says whether it is on (the default), how many
+unexpired tokens the computer holds and the address they are fetched from.
+`set_guest_token_setting` with `enabled: false` stops new fetches and revokes
+every token the computer holds at once, and says how many it revoked; use it
+when a token may have leaked. Owners only. Tagged `secrets`.
 
 **A proxy for the browsers** — `browser_proxy: {server, bypass}` on
 `create_computer` and `update_computer` sends a Linux computer's browsers
@@ -481,7 +494,7 @@ with an error listing all valid tags.
 | `ssh` | All SSH tools listed above |
 | `public_urls` | `list_public_urls`, `create_public_url`, `update_public_url`, `delete_public_url` |
 | `credential_gateway` | `list_credential_gateway_bindings`, `create_credential_gateway_binding`, `delete_credential_gateway_binding` |
-| `secrets` | `list_secrets`, `get_secret`, `create_secret`, `set_secret`, `replace_secret`, `delete_secret`, `get_computer_secrets`, `set_computer_secrets` |
+| `secrets` | `list_secrets`, `get_secret`, `create_secret`, `set_secret`, `replace_secret`, `delete_secret`, `get_computer_secrets`, `set_computer_secrets`, `get_guest_token_setting`, `set_guest_token_setting` |
 | `agent` | `run_agent`, `run_agent_chat`, `start_agent_run`, `get_agent_run`, `list_agent_runs`, `cancel_agent_run`, `create_agent_schedule`, `update_agent_schedule`, `list_agent_schedules`, `get_agent_schedule`, `pause_agent_schedule`, `resume_agent_schedule`, `delete_agent_schedule`, `list_agent_threads`, `get_agent_thread`, `delete_agent_thread` |
 | `activities` | `list_activities`, `get_activity`, `get_activity_results` |
 | `signals` | `read_signals` |

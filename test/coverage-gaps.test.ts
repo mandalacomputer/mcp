@@ -370,10 +370,58 @@ describe('retained listings', () => {
     }
   });
 
+  it('a capture refused for capacity says nothing was captured and to send it again after the wait', async () => {
+    const refusal = () =>
+      Response.json(
+        { error: 'result capacity exhausted', code: 'result_capacity' },
+        { status: 429, headers: { 'Retry-After': '60' } },
+      );
+    const c = await open((method, path) =>
+      (method === 'POST' && (path.endsWith('/artifacts') || path.endsWith('/retained-output'))) ||
+      (method === 'GET' && path.endsWith('/results'))
+        ? refusal()
+        : undefined,
+    );
+    for (const [tool, args] of [
+      [
+        'publish_artifact',
+        {
+          computer_id: 'vm-1',
+          path: '/tmp/x',
+          expected_size: 0,
+          expected_sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        },
+      ],
+      [
+        'retain_execution_output',
+        { computer_id: 'vm-1', execution_id: 'exec_0123456789abcdef0123456789abcdef' },
+      ],
+      ['list_results', { computer_id: 'vm-1' }],
+    ] as const) {
+      const res = await c.call(tool, args);
+      expect(res.isError, tool).toBe(true);
+      const text = textOf(res);
+      expect(text, tool).toContain('HTTP 429');
+      expect(text, tool).toContain('refused before anything was reserved');
+      expect(text, tool).toContain(
+        'send the same call again after 60 seconds, the Retry-After the platform named',
+      );
+      expect(text, tool).not.toContain('may have committed');
+      expect(text, tool).not.toContain('Do not repeat');
+    }
+  });
+
   it('publish_artifact and retain_execution_output describe the quota refusal', async () => {
     for (const tool of ['publish_artifact', 'retain_execution_output'])
       expect(await description(tool), tool).toMatch(
         /409 result_quota_exhausted.*list_(artifacts|results)/,
+      );
+  });
+
+  it('publish_artifact and retain_execution_output describe the capacity refusal', async () => {
+    for (const tool of ['publish_artifact', 'retain_execution_output'])
+      expect(await description(tool), tool).toMatch(
+        /429 result_capacity.*clears by itself.*send the same call again after its Retry-After/,
       );
   });
 });

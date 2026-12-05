@@ -213,6 +213,8 @@ export const EXERCISE: Record<string, Record<string, unknown>[]> = {
   remove_ssh_key: [{ key_id: 'sshk-3c9a51d07be2f846', confirm: true }],
   get_computer_ssh: [{}],
   set_computer_ssh: [{ enabled: true }, { enabled: false }],
+  get_guest_token_setting: [{}],
+  set_guest_token_setting: [{ enabled: false }, { enabled: true }],
   // Public URLs (platform OPL-3753). Every body field on the create and the
   // update is sent by one call or another, so the parameter half sees them.
   list_public_urls: [{}],

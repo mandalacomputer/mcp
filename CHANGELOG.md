@@ -14,6 +14,47 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Added
+
+- `get_guest_token_setting` and `set_guest_token_setting`: read and flip a
+  computer's switch for guest identity tokens, the short-lived tokens a program
+  on the computer can fetch to call the API without a key on its disk. Neither
+  answers a token. `enabled: false` revokes every token the computer holds and
+  says how many; owners only. Tagged `secrets`; the read survives read-only.
+
+### Changed
+
+- **A retained capture refused with `429 result_capacity` says nothing was
+  captured and to send it again.** `publish_artifact`,
+  `retain_execution_output` and the retained reads used to answer a full
+  platform store, too many captures in progress or the pause after a stalled
+  transfer with "may have committed … do not repeat a capture". The platform
+  refuses these before anything is reserved and they clear by themselves, so
+  the answer now says so and names the Retry-After. Both capture tools'
+  descriptions name the refusal.
+- **`delete_agent_thread` says deleting a schedule's thread pauses that
+  schedule** (`paused_reason` `thread_deleted`, until
+  `resume_agent_schedule`), and that a thread a schedule continues is never
+  replaced to make room. It used to say nothing else changes.
+- **The schedule tools describe threads as the platform runs them.** A
+  schedule without `thread_id` starts each fire afresh and keeps no thread
+  (`get_agent_run` reads each run), where they used to promise a new thread
+  every fire; and a full thread rolls the schedule over to a new thread that
+  carries on from it, so `thread_id` is read back rather than kept.
+- **`exec` states the command limit**: at most 65536 bytes, refused with a
+  400 before a suspended computer is resumed, and cmd.exe's 8191 characters
+  on Windows; a longer script goes through `write_file`. Its `background`
+  parameter says a background command keeps the computer awake for its first
+  hour only, after which it takes a never-suspend slot of the plan or the
+  computer may be suspended, and that a longer job pins the computer with
+  `update_computer` `idle_suspend_min: 0`.
+- **Webhook health names the two newer security disables.** A webhook disabled
+  as `pre_verification` or `reset_unproven_identity` is explained, with the
+  same advice as the other security disables: it never comes back on its own,
+  and an owner or member re-enables it only after checking its URL with the
+  person. `key_revoked` now also names a connected app whose access was
+  revoked after its refresh token was reused.
+
 ## [0.26.0] - 2026-11-22
 
 ### Added

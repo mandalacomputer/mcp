@@ -270,6 +270,13 @@ export const SSH_SETTING = {
   error: null,
 };
 
+/** One computer's guest-token setting, as a read answers it. */
+export const GUEST_TOKEN_SETTING = {
+  enabled: true,
+  active_tokens: 2,
+  token_url: 'http://10.100.0.1:17842/identity/token',
+};
+
 /**
  * One computer's secret bindings, as a read answers them: ids only, never a
  * value. One as a variable and one as a file.
@@ -1119,6 +1126,20 @@ function respond(
       ...SSH_SETTING,
       computer: decodeURIComponent(ssh[1]),
       enabled: method === 'PUT' ? sent : SSH_SETTING.enabled,
+    });
+  }
+  // The guest-token switch (OPL-6715). A PUT answers what it was sent, and
+  // turning it off revokes what the computer held; a PUT without a boolean
+  // `enabled` gets the platform's 400.
+  if (/^\/computers\/[^/]+\/guest-token$/.test(path)) {
+    if (method === 'GET') return json(GUEST_TOKEN_SETTING);
+    const sent = (body as { enabled?: unknown } | undefined)?.enabled;
+    if (typeof sent !== 'boolean') return json({ error: 'enabled must be a boolean' }, 400);
+    return json({
+      ...GUEST_TOKEN_SETTING,
+      enabled: sent,
+      active_tokens: sent ? GUEST_TOKEN_SETTING.active_tokens : 0,
+      revoked: sent ? 0 : GUEST_TOKEN_SETTING.active_tokens,
     });
   }
   // Public URLs (platform OPL-3753). A create or an update answers what it was
