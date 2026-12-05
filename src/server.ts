@@ -23,6 +23,7 @@ import { registerDirectory } from './tools/directory.js';
 import { registerEvents } from './tools/events.js';
 import { registerExecutions } from './tools/executions.js';
 import { registerGuest } from './tools/guest.js';
+import { registerGuestTokens } from './tools/guesttoken.js';
 import { registerInput } from './tools/input.js';
 import { registerOperations } from './tools/operations.js';
 import { registerPublicUrls } from './tools/publicurls.js';
@@ -359,6 +360,7 @@ export function createServer(cfg: ServerConfig): McpServer {
   registerPublicUrls(server, session, opts);
   registerCredentialGateway(server, session, opts);
   registerSecrets(server, session, opts);
+  registerGuestTokens(server, session, opts);
   registerCredits(server, session, opts);
   registerAgent(server, session, opts);
   registerRuns(server, session, opts);

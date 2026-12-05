@@ -211,9 +211,13 @@ function health(w: Webhook): string {
       case 'creator_removed':
         return `DISABLED BY THE PLATFORM because the person who created it was removed from the account, left it, or was made a viewer — ${SECURITY_REENABLE}`;
       case 'key_revoked':
-        return `DISABLED BY THE PLATFORM because the API key that created it was revoked as leaked — ${SECURITY_REENABLE}`;
+        return `DISABLED BY THE PLATFORM because the API key that created it was revoked as leaked, or the connected app (OAuth) it was made through had its access revoked after its refresh token was reused — ${SECURITY_REENABLE}`;
       case 'session_revoked':
         return `DISABLED BY THE PLATFORM because the dashboard session it was created, retargeted or re-enabled from was signed out as leaked — ${SECURITY_REENABLE}`;
+      case 'pre_verification':
+        return `DISABLED BY THE PLATFORM because it was created, retargeted or re-enabled before its creator's email address was verified, and the first proof of that address turned it off — ${SECURITY_REENABLE}`;
+      case 'reset_unproven_identity':
+        return `DISABLED BY THE PLATFORM because its creator reset their password and the reset disconnected a GitHub or Google sign-in whose email was never confirmed, so whoever held that sign-in could have made it — ${SECURITY_REENABLE}`;
       default:
         return `disabled (reason: ${w.disabled_reason ?? 'not given'})`;
     }

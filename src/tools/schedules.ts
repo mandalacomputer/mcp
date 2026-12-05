@@ -89,7 +89,7 @@ function state(s: AgentSchedule): string {
 function describe(s: AgentSchedule): string {
   const parts = [
     `${s.id}${s.name ? ` (${s.name})` : ''} on ${s.computer_id}: ${JSON.stringify(s.cron)} in ${s.timezone}, ${state(s)}.`,
-    `Each fire starts a background run with model ${s.model}, at most ${s.max_steps} step(s), and no model call starts once it has spent $${s.max_cost_usd} of AI credits (the last one can go over)${s.thread_id ? `, continuing thread ${s.thread_id}` : ', in a new thread'}.`,
+    `Each fire starts a background run with model ${s.model}, at most ${s.max_steps} step(s), and no model call starts once it has spent $${s.max_cost_usd} of AI credits (the last one can go over)${s.thread_id ? `, continuing thread ${s.thread_id} (once it is full the next fire moves the schedule on to a new thread that carries on from it, and the schedule then names that one)` : ', starting afresh and keeping no thread (get_agent_run reads each run by id)'}.`,
     `Prompt: ${JSON.stringify(s.prompt)}`,
   ];
   if (s.recent_fires.length)
@@ -201,7 +201,7 @@ export const registerSchedules: Registrar = (server, session) => {
           .regex(P.THREAD_ID, 'thread_id is thr_ followed by 24 lowercase hex characters')
           .optional()
           .describe(
-            "A thread of this computer's for every fire to continue. Leave it out for a new thread each time.",
+            "A thread of this computer's for every fire to continue. Once it is full, the next fire moves the schedule on to a new thread that carries on from it, and the schedule's thread_id then names that one, so read thread_id back from get_agent_schedule rather than keeping this one. Leave it out and each fire starts afresh and keeps no thread: nothing shows in list_agent_threads, and get_agent_run reads each run by id.",
           ),
         paused: z.boolean().optional().describe('Make it paused.'),
       },
@@ -255,7 +255,7 @@ export const registerSchedules: Registrar = (server, session) => {
     'update_agent_schedule',
     {
       title: 'Change an agent schedule',
-      description: `Change any of a schedule's fields; what is not sent stays. thread_id null makes each fire start a new thread. Its next fire becomes the first time after now, and it acts as this server's API key from then on. A schedule paused for a reason of its own stays paused: resume_agent_schedule resumes it. ${CRON}`,
+      description: `Change any of a schedule's fields; what is not sent stays. thread_id null makes each fire start afresh and keep no thread. Its next fire becomes the first time after now, and it acts as this server's API key from then on. A schedule paused for a reason of its own stays paused: resume_agent_schedule resumes it. ${CRON}`,
       inputSchema: {
         schedule_id: scheduleIdArg,
         cron: z.string().min(1).optional().describe(CRON),
@@ -267,7 +267,7 @@ export const registerSchedules: Registrar = (server, session) => {
           .nullable()
           .optional()
           .describe(
-            "A thread of the schedule's computer to continue, or null for a new thread each time.",
+            "A thread of the schedule's computer to continue (once it is full, the next fire moves the schedule on to a new thread that carries on from it, and the schedule's thread_id then names that one), or null for each fire to start afresh and keep no thread (get_agent_run reads each run by id).",
           ),
       },
       // Not idempotent: each change sets the next fire from now, so a retry

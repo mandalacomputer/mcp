@@ -41,7 +41,7 @@ const GROUPS = {
   events: 'wait_for_event poll_events wait_for_file_change',
   usage: 'get_usage get_credits',
   secrets:
-    'get_computer_secrets set_computer_secrets list_secrets get_secret create_secret set_secret replace_secret delete_secret',
+    'get_computer_secrets set_computer_secrets list_secrets get_secret create_secret set_secret replace_secret delete_secret get_guest_token_setting set_guest_token_setting',
   ssh: 'list_ssh_keys ssh_key_challenge add_ssh_key remove_ssh_key get_computer_ssh set_computer_ssh',
   public_urls: 'list_public_urls create_public_url update_public_url delete_public_url',
   credential_gateway:

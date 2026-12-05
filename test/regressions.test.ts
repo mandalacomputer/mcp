@@ -3768,6 +3768,11 @@ describe('the tools our own prose tells a model to call', () => {
     'sign_command',
     // Agent schedules: a schedule's id, a parameter of the tools that name one.
     'schedule_id',
+    // OPL-7035: the retained store's capacity refusal code, and the field and
+    // word a schedule reports when the thread it continued was deleted.
+    'result_capacity',
+    'paused_reason',
+    'thread_deleted',
   ]);
 
   it('names only tools that exist', async () => {

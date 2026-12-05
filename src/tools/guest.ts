@@ -244,7 +244,11 @@ export const registerGuest: Registrar = (server, session) => {
         'Run a shell command inside the computer. Runs as root with no display by default — anything that opens a window needs desktop: true, anything slower than a few seconds needs background: true, and anything that needs an environment variable takes env rather than an assignment written into the command. Against the hosted platform, waiting here is capped at about two minutes by a proxy in front of it, not by timeout_s. One computer runs at most sixteen background commands at once: the seventeenth is refused rather than queued, and exec_kill on a pid you already hold is what makes room. What the command printed comes back as `stdout` and `stderr` when it is text, and as `stdout_b64` and `stderr_b64` — base64 of the exact bytes — when it is not, so a command that emits binary is never quietly turned into replacement characters.',
       inputSchema: {
         ...idArg,
-        command: z.string().describe('A shell command line.'),
+        command: z
+          .string()
+          .describe(
+            'A shell command line, at most 65536 bytes (64 KiB) in UTF-8; a longer one is refused with a 400 naming the limit, before a suspended computer is resumed, and very long env names count toward it too. On Windows the command runs through cmd.exe, whose own limit of 8191 characters (including any cwd) applies first, so a longer one fails in the guest. For a longer script, write it with write_file and run the file.',
+          ),
         retain_output: z
           .union([z.boolean(), retentionSchema])
           .optional()
@@ -270,7 +274,7 @@ export const registerGuest: Registrar = (server, session) => {
           .boolean()
           .default(false)
           .describe(
-            'Return a handle immediately instead of waiting. Use for builds, installs, test suites and servers, then read output with exec_poll. To learn that it finished, wait_for_event with types ["process.exited"] and the pid this returns — the computer reports the exit, so waiting for it costs one call rather than an exec_poll loop. Strictly better than backgrounding with "&", which throws away the exit code and the output. A computer runs at most sixteen of these at once, and past that this is refused with a 409 saying how many are already running rather than queued. A slot is held until its command exits, which for a server is never, so the way out of that refusal is exec_kill on a pid an earlier exec returned — not another attempt.',
+            'Return a handle immediately instead of waiting. Use for builds, installs, test suites and servers, then read output with exec_poll. To learn that it finished, wait_for_event with types ["process.exited"] and the pid this returns — the computer reports the exit, so waiting for it costs one call rather than an exec_poll loop. Strictly better than backgrounding with "&", which throws away the exit code and the output. A computer runs at most sixteen of these at once, and past that this is refused with a 409 saying how many are already running rather than queued. A slot is held until its command exits, which for a server is never, so the way out of that refusal is exec_kill on a pid an earlier exec returned — not another attempt. A running background command keeps the computer awake for its FIRST HOUR only: after that, a computer kept awake only by background commands takes one of the plan’s never-suspend slots (Studio 1, Swarm 4, none on any other plan; explicitly pinned computers take them first), and past them it is suspended once its idle window passes — the command is not killed but makes no progress until the computer resumes. For a job that may run longer than an hour, pin the computer first with update_computer idle_suspend_min: 0 (within the plan’s never-suspend allowance).',
           ),
         cwd: absolutePath('cwd')
           .optional()

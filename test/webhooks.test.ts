@@ -178,6 +178,18 @@ describe('the webhooks CRUD', () => {
       'session_revoked',
       /dashboard session it was created, retargeted or re-enabled from was signed out as leaked/,
     ],
+    [
+      'key_revoked',
+      /connected app \(OAuth\) it was made through had its access revoked after its refresh token was reused/,
+    ],
+    [
+      'pre_verification',
+      /before its creator's email address was verified, and the first proof of that address turned it off/,
+    ],
+    [
+      'reset_unproven_identity',
+      /reset disconnected a GitHub or Google sign-in whose email was never confirmed/,
+    ],
   ])('explains a %s disable and who may re-enable it', async (reason, cause) => {
     const text = await over(
       { ...WEBHOOK, enabled: false, disabled_reason: reason, disabled_at: WEBHOOK.updated_at },
