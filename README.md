@@ -602,12 +602,13 @@ pausing or saving, so the same call can be sent again with the same
 `idempotency_key`. It does not say the computer is running: it may be stopped,
 or still paused from an earlier attempt (for example held for disk-space
 recovery, where `stop_computer` discards the paused session), so the answer
-points at `get_computer` for its state. Without it, the session may already have been
-saved: read `get_computer` before any other lifecycle action, because
-`stop_computer` discards a saved session. For embedders, `suspendNotStarted`
-reads the field. Of a suspend's 409s, only reason `contention` clears by
-waiting: `unsupported` needs a stop and a start, and one with no reason is
-unclassified. A 503 can also be the host lacking disk space to save the memory.
+points at `get_computer` for its state. Without it, the session may already
+have been saved: read `get_computer` before any other lifecycle action,
+because `stop_computer` discards a saved session. For embedders,
+`suspendNotStarted` reads the field. Of a suspend's 409s, only reason
+`contention` clears by waiting: `unsupported` needs a stop and a start, and
+one with no reason is unclassified. A 503 can also be the host lacking disk
+space to save the memory.
 
 Keys last 24 hours.
 

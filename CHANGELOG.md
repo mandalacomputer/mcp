@@ -33,11 +33,12 @@ are wording changes, and they are behaviour changes in the way that matters.
   before it began pausing or saving and can be sent again with the same
   `idempotency_key`, without claiming the computer is running (it may be
   stopped, or still paused from an earlier attempt held for disk-space
-  recovery), and points at `get_computer` for its state; without it, it says a session may already be saved and to read
-  `get_computer` before any other lifecycle action, since `stop_computer`
-  discards a saved session. Its description now says only a `409` with reason
-  `contention` clears by waiting (`unsupported` needs a stop and a start, and no
-  reason is unclassified) and names the `503` for too little disk space.
+  recovery), and points at `get_computer` for its state; without it, it says a
+  session may already be saved and to read `get_computer` before any other
+  lifecycle action, since `stop_computer` discards a saved session. Its
+  description now says only a `409` with reason `contention` clears by waiting
+  (`unsupported` needs a stop and a start, and no reason is unclassified) and
+  names the `503` for too little disk space.
 - **`get_desktop_url` names everything that ends a desktop link.** Besides a
   restart and a workspace move: anyone on the account being removed, having
   their seat suspended or being demoted, an owner transfer during an MFA reset
