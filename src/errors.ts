@@ -1205,9 +1205,12 @@ export function clipboardWriteBusy(err: unknown): boolean {
  * Whether a suspend was refused before it began saving the session: a refusal
  * whose body carries `suspend_outcome: "not_started"` at the top level.
  *
- * The platform adds it to a suspend's `400`, `409` or `503` when it knows
- * nothing was paused or saved, so the computer is still running as it was and
- * the same keyed call can be sent again. Its ABSENCE on a suspend refusal is the
+ * The platform adds it to a suspend's `400`, `409` or `503` when this attempt
+ * was refused before it began pausing or saving, so the same keyed call can be
+ * sent again. It says nothing about the computer's current state: it may be
+ * stopped, or still paused from an earlier attempt (for example held for
+ * disk-space recovery, where a stop discards the paused session), so read the
+ * computer for that. Its ABSENCE on a suspend refusal is the
  * other half of the answer: a session may already have been saved, so read the
  * computer before any other lifecycle action — a stop discards a saved session.
  * {@link isTransient} is not changed by it: whether to send it again is the

@@ -29,8 +29,11 @@ are wording changes, and they are behaviour changes in the way that matters.
   of telling the model the change may or may not have happened. `isTransient`
   is true for it, on that route only.
 - **A suspend refusal says whether saving began.** `suspend_computer` reads
-  `suspend_outcome`: with `not_started` it says nothing was paused or saved;
-  without it, it says a session may already be saved and to read
+  `suspend_outcome`: with `not_started` it says this attempt was refused
+  before it began pausing or saving and can be sent again with the same
+  `idempotency_key`, without claiming the computer is running (it may be
+  stopped, or still paused from an earlier attempt held for disk-space
+  recovery), and points at `get_computer` for its state; without it, it says a session may already be saved and to read
   `get_computer` before any other lifecycle action, since `stop_computer`
   discards a saved session. Its description now says only a `409` with reason
   `contention` clears by waiting (`unsupported` needs a stop and a start, and no

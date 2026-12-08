@@ -597,8 +597,12 @@ with. What to do next depends on who answered:
   nothing was done. Send this one with a new key, or none.
 
 A `suspend_computer` refusal (400, 409 or 503) says whether saving began. With
-`suspend_outcome: "not_started"` nothing was paused or saved and the computer
-keeps running; the answer says so. Without it, the session may already have been
+`suspend_outcome: "not_started"` this attempt was refused before it began
+pausing or saving, so the same call can be sent again with the same
+`idempotency_key`. It does not say the computer is running: it may be stopped,
+or still paused from an earlier attempt (for example held for disk-space
+recovery, where `stop_computer` discards the paused session), so the answer
+points at `get_computer` for its state. Without it, the session may already have been
 saved: read `get_computer` before any other lifecycle action, because
 `stop_computer` discards a saved session. For embedders, `suspendNotStarted`
 reads the field. Of a suspend's 409s, only reason `contention` clears by

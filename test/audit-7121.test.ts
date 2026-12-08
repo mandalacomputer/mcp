@@ -136,7 +136,7 @@ describe('suspend_computer refusals', () => {
     expect(isTransient(refusal(503, { error: 'x', suspend_outcome: 'not_started' }))).toBe(false);
   });
 
-  it('says nothing was saved when the platform says saving never began', async () => {
+  it('says this attempt never began when the platform says so', async () => {
     refusing((m, p) => m === 'POST' && p === '/computers/vm-1/suspend', 503, {
       error: "this host does not have room to write this computer's memory to disk right now",
       suspend_outcome: 'not_started',
@@ -145,9 +145,43 @@ describe('suspend_computer refusals', () => {
     const text = textOf(await call('suspend_computer', {}));
     await close();
     expect(text).toContain('suspend_outcome: not_started');
-    expect(text).toContain('refused before anything was paused or saved');
+    expect(text).toContain('refused before it began pausing or saving');
+    expect(text).toContain('same idempotency_key');
+    expect(text).toContain('Call get_computer for its state');
+    expect(text).not.toContain('keeps running');
     expect(text).not.toContain('may already have saved the session');
   });
+
+  // not_started describes this attempt only. The platform also sends it when
+  // the computer is stopped, and when an earlier failed suspend left it paused
+  // and held for disk-space recovery; neither may be told it keeps running.
+  for (const [what, status, body] of [
+    ['a stopped computer (409 not running)', 409, { error: 'computer is not running' }],
+    [
+      'a computer held paused for disk-space recovery (503)',
+      503,
+      {
+        error:
+          'this computer is waiting for disk-space recovery; try again after recovery, or Stop to discard its paused session',
+      },
+    ],
+  ] as const) {
+    it(`does not claim ${what} is running`, async () => {
+      refusing((m, p) => m === 'POST' && p === '/computers/vm-1/suspend', status, {
+        ...body,
+        suspend_outcome: 'not_started',
+      });
+      const { call, close } = await connect();
+      const text = textOf(await call('suspend_computer', {}));
+      await close();
+      expect(text).toContain('suspend_outcome: not_started');
+      expect(text).not.toContain('keeps running');
+      expect(text).not.toContain('still running');
+      expect(text).toContain('get_computer');
+      expect(text).toContain('still paused from an earlier suspend attempt');
+      expect(text).toContain('stop_computer discards the paused session');
+    });
+  }
 
   it('says to read the computer before a stop when the refusal does not say so', async () => {
     refusing((m, p) => m === 'POST' && p === '/computers/vm-1/suspend', 409, {
@@ -182,6 +216,8 @@ describe('suspend_computer refusals', () => {
     expect(description).not.toContain('refused with 409 for the states that clear');
     expect(description).toContain('lacks the disk space');
     expect(description).toContain('suspend_outcome: not_started');
+    expect(description).not.toContain('keeps running');
+    expect(description).toContain("says nothing about the computer's current state");
     expect(description).toContain('call get_computer before any other lifecycle action');
   });
 });
