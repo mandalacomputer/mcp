@@ -3647,6 +3647,10 @@ describe('the tools our own prose tells a model to call', () => {
     // exec_poll names it: the field that says a recovered command line was
     // cut. A response field, not a tool.
     'command_truncated',
+    // suspend_computer names both: the refusal field that says saving never
+    // began, and its one value. A response field and value, not tools.
+    'suspend_outcome',
+    'not_started',
     // list_public_urls and create_public_url name it: the domain every public
     // URL's label sits under, a field of the listing. Not a tool.
     'base_domain',

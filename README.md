@@ -596,6 +596,15 @@ with. What to do next depends on who answered:
 - **`idempotency_key_reused`**: a different call already used that key, and
   nothing was done. Send this one with a new key, or none.
 
+A `suspend_computer` refusal (400, 409 or 503) says whether saving began. With
+`suspend_outcome: "not_started"` nothing was paused or saved and the computer
+keeps running; the answer says so. Without it, the session may already have been
+saved: read `get_computer` before any other lifecycle action, because
+`stop_computer` discards a saved session. For embedders, `suspendNotStarted`
+reads the field. Of a suspend's 409s, only reason `contention` clears by
+waiting: `unsupported` needs a stop and a start, and one with no reason is
+unclassified. A 503 can also be the host lacking disk space to save the memory.
+
 Keys last 24 hours.
 
 ### Who you are, and API keys
@@ -1137,7 +1146,12 @@ write that way needs a resident holder, a redirect, base64 and a polling loop.
 The write here is confirmed by the platform reading the selection back before it
 answers. 64 KiB in, 128 KiB out, and the read is refused rather than truncated
 past its cap. `write_clipboard` resumes a suspended computer; `read_clipboard`
-does not.
+does not. A `write_clipboard` answered 503 with reason `contention` means the
+computer's guest agent was too busy to take it: that clears in about a second,
+and sending the same text again after the `Retry-After` is safe even if the
+first write landed. For embedders, `clipboardWriteBusy` recognises it and
+`isTransient` is true for it — for that route only, since other changes
+answered the same way may have happened.
 
 **Computers suspend themselves.** After 30 minutes untouched, by default. Input,
 `exec` and file transfers count as use and resume it automatically;
@@ -1324,7 +1338,13 @@ tool result lands in a model's context and from there in whatever captured it.
 It is also why `get_desktop_url` carries no `readOnlyHint` even though its route
 neither writes nor spends: hosts treat that hint as licence to call without
 asking, so keeping it would let a model pass out control of a desktop with
-nobody prompted.
+nobody prompted. A link works until the platform issues new desktop
+credentials: a restart, a move to another workspace, anyone on the account being
+removed, having their seat suspended or being demoted (both links, every computer
+of the account), an account owner transferred during an MFA reset (the control
+link only), a rotation of credentials found leaked, or the account being
+suspended. A stop and a start leave it working; call `get_desktop_url` again for
+a current link.
 
 **Templates and builds are the account's, and need an account-wide key.** A
 key confined to a workspace is refused (403) by `publish_template`,

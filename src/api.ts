@@ -688,11 +688,13 @@ export class Api {
       return new RangeNotSatisfiableError(message, resp.status, body, total, delay, {
         ...metadata,
         method,
+        path,
       });
     }
     return errorForStatus(resp.status, message, body, delay, {
       ...metadata,
       method,
+      path,
     });
   }
 

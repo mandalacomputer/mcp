@@ -1,11 +1,14 @@
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { idempotencyHeaders, idempotencyKeyFor } from '../api.js';
 import {
+  APIError,
   CancelledError,
   ConflictError,
   isTransientForPoll,
   MoveRequiredError,
   NotFoundError,
+  suspendNotStarted,
 } from '../errors.js';
 import {
   type Computer,
@@ -506,10 +509,34 @@ const POWER_DESCRIPTIONS: Record<string, string> = {
     "Boot a computer, or resume a suspended one — a resume restores the saved session, same processes and windows, in about a second. A resumed guest's clock is set to the current time within a few seconds, best effort through its guest agent (one whose agent does not answer keeps the old time until NTP corrects it), and the desktop panel's clock can show the old time for up to a minute after that.",
   stop: 'Shut a computer down: the guest is asked, and given up to 45 seconds to do it; a guest still up after that is forced off by the platform, so an ordinary stop always ends stopped and can take about 83 seconds to answer. Configure the MCP caller to allow at least 95 seconds; caller cancellation is still honored. On a suspended computer this discards the saved session, and the next start is a fresh boot. The disk is kept. `force` skips the asking and the 45-second wait and pulls the power at once.',
   suspend:
-    "Write the guest's RAM to disk and give the host its memory back. A pause, not a stop: start_computer resumes the same session. A computer that holds secrets suspends only on a host that seals saved sessions (its memory is encrypted on the way to disk); elsewhere, and while its secrets are still being delivered, it is refused with 409. After a change to its secret bindings that dropped a secret or moved one to another revision while it ran, it cannot be suspended until it restarts, since its memory may still hold the old value.",
+    "Write the guest's RAM to disk and give the host its memory back. A pause, not a stop: start_computer resumes the same session. A computer that holds secrets suspends only on a host that seals saved sessions (its memory is encrypted on the way to disk); elsewhere, and while its secrets are still being delivered, it is refused with 409. Only a 409 with reason contention clears by waiting; reason unsupported clears only with a stop and a start (or support repairing the host), and a 409 with no reason is unclassified — the guest did not say whether its secrets reached the boot it is running — so do not loop on either. After a change to its secret bindings that dropped a secret or moved one to another revision while it ran, it cannot be suspended until it restarts, since its memory may still hold the old value. A 503 can also mean the host lacks the disk space to save this computer's memory right now. A refusal (400, 409 or 503) that says suspend_outcome: not_started was refused before anything was paused or saved: the computer keeps running, and the same call can be sent again with the same idempotency_key. A refusal WITHOUT it may already have saved the session: call get_computer before any other lifecycle action, because stop_computer discards a saved session.",
   restart:
     'Reset the computer, like the reset button — not a fresh boot, so a change that needs a new machine shape (a resize) needs a stop and a start instead. A suspended computer is refused with 409: start it to resume, or stop it to discard the session. A stopped computer with no secrets bound is started instead; one with secrets bound is refused with 409 while stopped (start it, which delivers them) or while its secrets are being delivered, and otherwise gets its secrets again as it comes back up, a few seconds after it reads running: wait_for_computer with until="guest" waits for them where the platform reports that redelivery, and where it does not, a command run in those seconds can see them unset. A restart issues new desktop credentials and closes open desktop connections, so a get_desktop_url link from before it stops working.',
 };
+
+/**
+ * Everything that issues new desktop credentials, and so ends a desktop link.
+ * Not only the computer's own lifecycle: the platform replaces them on every
+ * computer of an account when someone on it loses access or authority.
+ */
+const DESKTOP_LINK_ENDS =
+  'A link works until the platform issues new desktop credentials: when the computer restarts (restart_computer); when it is moved to another workspace (move_computer_to_workspace), which replaces its share credentials too; when anyone on the account is removed, has their seat suspended or is demoted (both links, on every computer of the account); when an account owner is transferred during an MFA reset (the control link only); when the platform rotates credentials it found leaked; and when the account is suspended. A stop and a start leave it working. For a current link, call get_desktop_url again.';
+
+/**
+ * A suspend refusal says whether saving began, and the model needs to hear
+ * which (`suspend_outcome`). With `not_started` the computer is running as it
+ * was; without it, a session may already be on disk, and the stop a model
+ * reaches for next would throw it away.
+ */
+function withSuspendOutcome(result: CallToolResult, err: unknown): CallToolResult {
+  if (!(err instanceof APIError) || ![400, 409, 503].includes(err.status)) return result;
+  const [first, ...rest] = result.content;
+  if (first?.type !== 'text') return result;
+  const note = suspendNotStarted(err)
+    ? 'suspend_outcome: not_started — this suspend was refused before anything was paused or saved, so the computer keeps running as it was.'
+    : 'This refusal does not say suspend_outcome: not_started, so this suspend may already have saved the session: call get_computer before any other lifecycle action, because stop_computer discards a saved session.';
+  return { ...result, content: [{ ...first, text: `${first.text}\n\n${note}` }, ...rest] };
+}
 
 export const registerComputers: Registrar = (server, session, opts) => {
   server.registerTool(
@@ -854,7 +881,8 @@ export const registerComputers: Registrar = (server, session, opts) => {
           headers: idempotencyHeaders(key),
         });
       } catch (err) {
-        return keyedFailure(err, `${action}_computer`, action, key);
+        const result = keyedFailure(err, `${action}_computer`, action, key);
+        return action === 'suspend' ? withSuspendOutcome(result, err) : result;
       }
       const c = unwrapComputer(body);
       // What the platform documents for all four is an Ack — `{ok: true}` and
@@ -1851,8 +1879,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
     'get_desktop_url',
     {
       title: 'Get a link to watch the desktop',
-      description:
-        "A URL that opens this computer's live desktop in a browser. Watch-only by default. These are credentials in a link: anyone holding one has that desktop until the computer restarts or is moved to another workspace, either of which issues new desktop credentials.",
+      description: `A URL that opens this computer's live desktop in a browser. Watch-only by default. These are credentials in a link: anyone holding one has that desktop. ${DESKTOP_LINK_ENDS}`,
       inputSchema: {
         ...idArg,
         control: z
@@ -1985,9 +2012,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
         return control
           ? said(
               'Full control — keyboard and pointer. Treat this link as a password for that ' +
-                'desktop. Two things end it: restart_computer, and a move to another workspace ' +
-                '(move_computer_to_workspace), which replaces the desktop and share credentials. A ' +
-                'stop and a start leave it working, so a restart is what revokes one that has leaked.\n\n' +
+                `desktop. ${DESKTOP_LINK_ENDS} A restart is what revokes one that has leaked.\n\n` +
                 'TO MOVE TEXT, use read_clipboard and write_clipboard. They need nothing of the ' +
                 "hardware, but on Linux they require a desktop image with its desktop's clipboard tool " +
                 'installed: xclip on X11, wl-clipboard (wl-paste/wl-copy) on Wayland images such as ' +

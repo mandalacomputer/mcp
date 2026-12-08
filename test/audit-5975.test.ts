@@ -78,7 +78,7 @@ describe('get_desktop_url', () => {
   it('names a workspace move as the other thing that reissues the credentials', async () => {
     const { byName } = await tools();
     expect(byName.get('get_desktop_url')?.description).toContain(
-      'restarts or is moved to another workspace',
+      'when it is moved to another workspace (move_computer_to_workspace)',
     );
     const { call, close } = await connect();
     const control = textOf(await call('get_desktop_url', { control: true }));

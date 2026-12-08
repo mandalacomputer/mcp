@@ -29,6 +29,13 @@ export interface APIErrorMetadata {
    * transient on it.
    */
   method?: string;
+  /**
+   * The path of the request that was refused, relative to the base URL, when
+   * known. Read for one route: a clipboard write answered `503` with
+   * `reason: "contention"` is the one change on a `503` the platform documents
+   * as safe to send again ({@link clipboardWriteBusy}).
+   */
+  path?: string;
 }
 
 const nonblank = (value: unknown): string | undefined =>
@@ -69,6 +76,8 @@ export class APIError extends MandalaError {
   readonly wwwAuthenticate?: string;
   /** The method of the refused request, upper case, when known. */
   readonly method?: string;
+  /** The path of the refused request, relative to the base URL, when known. */
+  readonly path?: string;
   constructor(
     message: string,
     readonly status: number,
@@ -85,6 +94,7 @@ export class APIError extends MandalaError {
     this.allow = nonblank(metadata?.allow);
     this.wwwAuthenticate = nonblank(metadata?.wwwAuthenticate);
     this.method = nonblank(metadata?.method)?.toUpperCase();
+    this.path = nonblank(metadata?.path);
   }
 }
 
@@ -983,6 +993,7 @@ export function createOnlyRefusal(err: APIError): APIError {
       allow: err.allow,
       wwwAuthenticate: err.wwwAuthenticate,
       method: err.method,
+      path: err.path,
     },
   );
   // The constructor reads the body again, and would keep a blank word. Unknown
@@ -1112,12 +1123,15 @@ const REPEATABLE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
  *
  * Not a start refused during a platform update ({@link pausedForUpdate}): the
  * platform answers that one before anything starts, so its outcome is known —
- * nothing happened.
+ * nothing happened. Nor a clipboard write the guest agent was too busy to take
+ * ({@link clipboardWriteBusy}): the text may have landed, but the platform
+ * documents sending the same text again as safe either way.
  */
 export function outcomeUnknownOn503(err: unknown): boolean {
   return (
     err instanceof UnavailableError &&
     !pausedForUpdate(err) &&
+    !clipboardWriteBusy(err) &&
     !(err.method && REPEATABLE_METHODS.has(err.method))
   );
 }
@@ -1158,6 +1172,56 @@ export function pausedForUpdate(err: unknown): boolean {
   );
 }
 
+/** `computers/{id}/clipboard`, with or without a leading slash or a query. */
+const CLIPBOARD_PATH = /^\/?computers\/[^/?#]+\/clipboard(?:[?#].*)?$/;
+
+/**
+ * Whether this is a clipboard write refused because the computer's guest agent
+ * had no room to answer it just then: a `503` to `PUT computers/{id}/clipboard`
+ * whose body carries `reason: "contention"` at the top level.
+ *
+ * The platform documents this one `503` to a change as safe to send again: it
+ * clears in about a second, after the `Retry-After` it names, and sending the
+ * same text again is harmless even if the first write landed — a clipboard
+ * holding the same text twice is a clipboard holding it once. So
+ * {@link isTransient} says yes to it.
+ *
+ * Narrowed to the route on purpose. Other changes answer `503` with
+ * `contention` too — a command run synchronously among them — and a replay of
+ * one of those can do it twice; the word alone grants no replay.
+ */
+export function clipboardWriteBusy(err: unknown): boolean {
+  if (!(err instanceof UnavailableError) || err.status !== 503) return false;
+  return (
+    err.method === 'PUT' &&
+    err.path !== undefined &&
+    CLIPBOARD_PATH.test(err.path) &&
+    record(err.body) &&
+    err.body.reason === 'contention'
+  );
+}
+
+/**
+ * Whether a suspend was refused before it began saving the session: a refusal
+ * whose body carries `suspend_outcome: "not_started"` at the top level.
+ *
+ * The platform adds it to a suspend's `400`, `409` or `503` when it knows
+ * nothing was paused or saved, so the computer is still running as it was and
+ * the same keyed call can be sent again. Its ABSENCE on a suspend refusal is the
+ * other half of the answer: a session may already have been saved, so read the
+ * computer before any other lifecycle action — a stop discards a saved session.
+ * {@link isTransient} is not changed by it: whether to send it again is the
+ * caller's decision, as with {@link trialUnavailable}.
+ */
+export function suspendNotStarted(err: unknown): err is APIError {
+  return (
+    err instanceof APIError &&
+    [400, 409, 503].includes(err.status) &&
+    record(err.body) &&
+    err.body.suspend_outcome === 'not_started'
+  );
+}
+
 /**
  * Whether this is a free trial's create, start or resume refused before it
  * was sent anywhere: a `503` whose top-level `code` is `TRIAL_FULL` (every
@@ -1191,6 +1255,11 @@ export function trialUnavailableAdvice(err: UnavailableError): string {
   if (err.code === 'TRIAL_UNAVAILABLE')
     return `trials are paused on the platform right now. ${nothing}. It does not clear in seconds: say so to the user, who can try again later or choose a plan`;
   return `every free-trial slot is in use right now. ${nothing}. Send the same call again ${retryWait(err.retryAfterMs)}`;
+}
+
+/** What to tell a model about a {@link clipboardWriteBusy} refusal. */
+export function clipboardWriteBusyAdvice(retryAfterMs: number | undefined): string {
+  return `the computer's guest agent was too busy to take the clipboard write just then. This clears in about a second. The text may already be on the clipboard, and sending the SAME text again is safe either way: send the same call again ${retryWait(retryAfterMs)}`;
 }
 
 /** "after N seconds", from a Retry-After, or a short wait where none is usable. */
@@ -1774,7 +1843,9 @@ export function errorForStatus(
  *   transient, whatever `reason` it carries — except `draining` at the top
  *   level, a start the platform refused before it began while it updates
  *   ({@link pausedForUpdate}, OPL-6094), which it documents as safe to send
- *   again after its `Retry-After`
+ *   again after its `Retry-After`, and a clipboard write refused with
+ *   `contention` ({@link clipboardWriteBusy}), which it documents as clearing
+ *   in about a second and as safe to send again with the same text
  * - {@link ConnectivityError} — the request never left
  *
  * That last line is now literally true, and it was not always. The class used
@@ -1868,6 +1939,8 @@ export function isTransient(err: unknown): boolean {
   // GET or HEAD, or a request whose method was not recorded, is not replayed.
   // A start refused during a platform update is the one change whose outcome
   // is known — nothing started — and outcomeUnknownOn503 says so (OPL-6094).
+  // So is a clipboard write the guest agent was too busy to answer: the
+  // platform documents resending the same text as safe (clipboardWriteBusy).
   if (err instanceof UnavailableError) return !outcomeUnknownOn503(err);
   // The platform's own word, ahead of the types below, because it is the more
   // specific answer and it is the one that tells the 409 that never clears from

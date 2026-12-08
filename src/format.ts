@@ -1,6 +1,8 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
   APIError,
+  clipboardWriteBusy,
+  clipboardWriteBusyAdvice,
   codeAdvice,
   isTransient,
   MandalaError,
@@ -210,11 +212,14 @@ export function apiErrorMessage(error: APIError): string {
  * And a third, ahead of both: a start refused while the platform updates,
  * which started nothing and names its wait (OPL-6094); and a free trial's
  * create, start or resume refused before it was sent (`TRIAL_FULL`,
- * `TRIAL_UNAVAILABLE`), which did nothing either.
+ * `TRIAL_UNAVAILABLE`), which did nothing either. And a clipboard write the
+ * guest agent was too busy to take, which the platform documents as safe to
+ * send again with the same text.
  */
 export function unavailableAdvice(err: APIError): string | undefined {
   if (!(err instanceof UnavailableError)) return undefined;
   if (pausedForUpdate(err)) return pausedForUpdateAdvice(err.retryAfterMs);
+  if (clipboardWriteBusy(err)) return clipboardWriteBusyAdvice(err.retryAfterMs);
   if (trialUnavailable(err)) return trialUnavailableAdvice(err);
   return outcomeUnknownOn503(err)
     ? 'something this depends on could not answer right now, and THIS CHANGE MAY OR MAY NOT HAVE HAPPENED: a failure after the request was sent is answered the same way. Read the current state before sending it again — repeating a create, a command, a clone or a snapshot blind can do it twice'
