@@ -19,6 +19,7 @@ export {
   ConnectivityError,
   ConnectivityInterruptedError,
   CreateOnlyConflictError,
+  clipboardWriteBusy,
   FileExistsError,
   GatewayTimeoutError,
   isTransient,
@@ -36,6 +37,7 @@ export {
   type ReasonKind,
   RedirectError,
   reasonKind,
+  suspendNotStarted,
   UnavailableError,
 } from './errors.js';
 export { bearerChallenge, type HttpConfig, runHttp } from './http.js';

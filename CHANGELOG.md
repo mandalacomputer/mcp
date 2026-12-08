@@ -14,6 +14,37 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Added
+
+- `clipboardWriteBusy` and `suspendNotStarted` for embedders: the first
+  recognises a clipboard write refused with `503` and reason `contention`, the
+  second a suspend refusal that carries `suspend_outcome: "not_started"`.
+
+### Changed
+
+- **A clipboard write the guest agent was too busy to take is worth sending
+  again.** `write_clipboard` answered `503` with reason `contention` now says
+  it clears in about a second, that the text may already be on the clipboard,
+  and that sending the same text again after the `Retry-After` is safe, instead
+  of telling the model the change may or may not have happened. `isTransient`
+  is true for it, on that route only.
+- **A suspend refusal says whether saving began.** `suspend_computer` reads
+  `suspend_outcome`: with `not_started` it says this attempt was refused
+  before it began pausing or saving and can be sent again with the same
+  `idempotency_key`, without claiming the computer is running (it may be
+  stopped, or still paused from an earlier attempt held for disk-space
+  recovery), and points at `get_computer` for its state; without it, it says a
+  session may already be saved and to read `get_computer` before any other
+  lifecycle action, since `stop_computer` discards a saved session. Its
+  description now says only a `409` with reason `contention` clears by waiting
+  (`unsupported` needs a stop and a start, and no reason is unclassified) and
+  names the `503` for too little disk space.
+- **`get_desktop_url` names everything that ends a desktop link.** Besides a
+  restart and a workspace move: anyone on the account being removed, having
+  their seat suspended or being demoted, an owner transfer during an MFA reset
+  (control link only), a rotation of leaked credentials, and the account being
+  suspended. The control link's answer no longer says only two things end it.
+
 ## [0.27.0] - 2026-12-05
 
 ### Added
