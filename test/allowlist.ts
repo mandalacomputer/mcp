@@ -44,6 +44,8 @@ export const V1_ROUTES: Route[] = [
   r('GET', 'account'),
   r('GET', 'account/policy'),
   r('PATCH', 'account/policy'),
+  r('GET', 'account/audit'),
+  r('GET', 'account/audit/export'),
 
   r('GET', 'computers'),
   r('POST', 'computers'),
@@ -276,6 +278,30 @@ export const PARAMETERS: ReadonlyMap<string, readonly string[]> = new Map([
   [
     'PATCH account/policy',
     ['body:disable_agent', 'body:disable_snapshot_schedules', 'body:require_mfa'],
+  ],
+  [
+    'GET account/audit',
+    [
+      'query:action',
+      'query:actor',
+      'query:cursor',
+      'query:from',
+      'query:limit',
+      'query:target',
+      'query:to',
+    ],
+  ],
+  [
+    'GET account/audit/export',
+    [
+      'query:action',
+      'query:actor',
+      'query:cursor',
+      'query:format',
+      'query:from',
+      'query:target',
+      'query:to',
+    ],
   ],
 
   // `state` narrows the listing to the control plane's own record of a machine
@@ -714,6 +740,10 @@ export const UNIMPLEMENTED = new Set<string>([
   // switching an account's own restrictions on or off.
   'GET account/policy',
   'PATCH account/policy',
+  // The account's audit log (platform OPL-7136): owner-only reads of who did
+  // what on the account, and its export. No tool reaches them yet.
+  'GET account/audit',
+  'GET account/audit/export',
   // Guest identity tokens (OPL-6715) left this list in OPL-7035, reached by
   // get_guest_token_setting and set_guest_token_setting. The token itself is
   // fetched from inside a computer, which a tool here never is.
