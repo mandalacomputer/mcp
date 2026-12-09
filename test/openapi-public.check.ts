@@ -14,16 +14,7 @@ it('covers every operation in the anonymously published OpenAPI contract', async
   const summary = compareCoverage(
     publication.contract,
     operationEvidence(await collectExercises()),
-    {
-      unsent: UNIMPLEMENTED,
-      // The account audit log lands in this mirror before the platform
-      // publishes it (OPL-7136). Keep the missing publication visible and
-      // time-bounded rather than silently skip it.
-      prepublication: ['GET account/audit', 'GET account/audit/export'].map((operation) => ({
-        operation,
-        expiresAt: '2026-12-23T00:00:00.000Z',
-      })),
-    },
+    { unsent: UNIMPLEMENTED },
   );
   console.info(
     JSON.stringify({
