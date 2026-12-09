@@ -19,6 +19,12 @@ are wording changes, and they are behaviour changes in the way that matters.
 - The surface tables list the account policy read and write
   (`GET` and `PATCH /account/policy`) and its `require_mfa` switch. No tool reaches them: an owner
   decides an account's policy in the dashboard.
+- A computer's summary line says `disk encrypted at rest` when the platform
+  reports its disk is on encrypted storage (`disk_encrypted`, which the
+  structured result carries either way). An account can require that its
+  computers are stored only on encrypted storage; a create, clone, restore,
+  build or move that cannot meet that is refused with `code`
+  `store_not_encrypted`, and the refusal's message says so.
 
 ## [0.29.0] - 2026-12-08
 

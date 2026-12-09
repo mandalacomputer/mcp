@@ -503,6 +503,11 @@ export type Computer = {
    * `disk_recovery`); its status stays `running`.
    */
   host_paused?: { reason?: string; since?: string } | null;
+  /**
+   * Whether its disk is on encrypted storage, as its host verified. Absent
+   * when the host could not be asked, or on an older platform.
+   */
+  disk_encrypted?: boolean;
   vnc?: Record<string, unknown>;
 };
 
@@ -656,6 +661,9 @@ export function describe(c: Computer): string {
   if (c.suspended?.at) bits.push(`suspended ${c.suspended.at}`);
   if (typeof c.ends_at === 'string' && c.ends_at) bits.push(`stops by itself at ${c.ends_at}`);
   if (c.unreachable) bits.push('UNREACHABLE — its hypervisor could not be reached');
+  // Only when it is: `false` on every row of an ordinary fleet says nothing a
+  // model can act on, and the structured result carries the field either way.
+  if (c.disk_encrypted === true) bits.push('disk encrypted at rest');
   // Held paused by its host to recover disk space: status stays `running`, and
   // without this a model reads stalled input as a fault and stops it, which
   // discards the session the host would have resumed.
