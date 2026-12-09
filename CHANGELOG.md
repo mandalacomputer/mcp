@@ -14,6 +14,12 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Added
+
+- The surface tables list the account policy read and write
+  (`GET` and `PATCH /account/policy`). No tool reaches them: an owner
+  decides an account's policy in the dashboard.
+
 ## [0.29.0] - 2026-12-08
 
 ### Added

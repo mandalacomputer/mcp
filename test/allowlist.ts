@@ -42,6 +42,8 @@ export const V1_ROUTES: Route[] = [
   r('GET', 'builds/:id/events'),
   r('GET', 'sizes'),
   r('GET', 'account'),
+  r('GET', 'account/policy'),
+  r('PATCH', 'account/policy'),
 
   r('GET', 'computers'),
   r('POST', 'computers'),
@@ -270,6 +272,8 @@ export const PARAMETERS: ReadonlyMap<string, readonly string[]> = new Map([
   ['GET builds/:id/events', []],
   ['GET sizes', []],
   ['GET account', []],
+  ['GET account/policy', []],
+  ['PATCH account/policy', ['body:disable_agent', 'body:disable_snapshot_schedules']],
 
   // `state` narrows the listing to the control plane's own record of a machine
   // — live, unreachable, deleting, deleted, lost (OPL-4554). Read
@@ -702,6 +706,11 @@ export const ALLOWED = new Set(V1_ROUTES.map(key));
  * be exercised; parameter exceptions stay separate.
  */
 export const UNIMPLEMENTED = new Set<string>([
+  // The account's policy switches, new on the platform. Not offered as tools:
+  // an owner decides them in the dashboard, and a model should not be the one
+  // switching an account's own restrictions on or off.
+  'GET account/policy',
+  'PATCH account/policy',
   // Guest identity tokens (OPL-6715) left this list in OPL-7035, reached by
   // get_guest_token_setting and set_guest_token_setting. The token itself is
   // fetched from inside a computer, which a tool here never is.
