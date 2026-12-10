@@ -14,16 +14,7 @@ it('covers every operation in the anonymously published OpenAPI contract', async
   const summary = compareCoverage(
     publication.contract,
     operationEvidence(await collectExercises()),
-    {
-      unsent: UNIMPLEMENTED,
-      // The account closure read and cancel land in this mirror before the
-      // platform publishes them (OPL-7132). Keep the missing publication
-      // visible and time-bounded rather than silently skip it.
-      prepublication: ['GET account/closure', 'POST account/closure/cancel'].map((operation) => ({
-        operation,
-        expiresAt: '2026-12-24T00:00:00.000Z',
-      })),
-    },
+    { unsent: UNIMPLEMENTED },
   );
   console.info(
     JSON.stringify({
