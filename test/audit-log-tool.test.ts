@@ -5,6 +5,7 @@
  */
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { UNIMPLEMENTED } from './allowlist.js';
 import { AUDIT_LOG_PAGE, connect, installFakePlatform } from './harness.js';
 
 const textOf = (res: CallToolResult) =>
@@ -182,6 +183,64 @@ describe('list_audit_log', () => {
     const before = platform.calls.length;
     expect((await call('list_audit_log', args)).isError).toBe(true);
     expect(platform.calls).toHaveLength(before);
+  });
+
+  it('describes the entries the platform writes on its own, and names no person for them', async () => {
+    const { client } = await open();
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'list_audit_log');
+    const text = tool?.description ?? '';
+    for (const action of [
+      'result.evicted',
+      'account.closure_requested',
+      'account.closure_cancelled',
+      'account.closure_started',
+    ])
+      expect(text).toContain(action);
+    expect(text).toContain('account policy changes');
+    expect(text).toContain(
+      'system for the platform acting on its own, which names no person, so email is null',
+    );
+    // What it replaced said every entry names a person.
+    expect(text).not.toMatch(/each entry names the person/i);
+  });
+
+  it('relays an entry the platform wrote on its own: a system actor, no person, no target', async () => {
+    const evicted = {
+      id: 'aud_2001',
+      time: '2026-12-09T03:00:00.000Z',
+      action: 'result.evicted',
+      target: null,
+      result: 'ok',
+      actor: {
+        type: 'system',
+        id: 'result-store',
+        email: null,
+        role: null,
+        via: 'system',
+        key_id: null,
+        operator: null,
+        ip: null,
+      },
+      detail: 'objects=3 (artifacts=1, results=2), bytes=4096',
+    };
+    auditAnswers(() => json({ ...AUDIT_LOG_PAGE, entries: [evicted] }));
+    const { call } = await open();
+    const result = await call('list_audit_log', { action: 'result.evicted' });
+    expect(result.isError).toBeFalsy();
+    const said = textOf(result);
+    expect(said.split('\n')[0]).toBe('1 entry, newest first.');
+    expect(said).toContain('"action": "result.evicted"');
+    expect(said).toContain('"type": "system"');
+    expect(said).toContain('"email": null');
+    expect(said).toContain('"target": null');
+  });
+
+  it('is the only way a model meets an account closure: no tool reads or cancels one', async () => {
+    const { client } = await open();
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names.filter((name) => /clos/i.test(name))).toEqual([]);
+    expect(UNIMPLEMENTED.has('GET account/closure')).toBe(true);
+    expect(UNIMPLEMENTED.has('POST account/closure/cancel')).toBe(true);
   });
 
   it('is a read: read-only, idempotent and not destructive', async () => {

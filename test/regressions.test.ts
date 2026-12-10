@@ -3618,6 +3618,11 @@ describe('the tools our own prose tells a model to call', () => {
     'key_id',
     'retention_days',
     'role_changed',
+    // The account closure actions list_audit_log's description names: entries
+    // of the log, not tools. No tool reads or cancels a closure (OPL-7187).
+    'closure_requested',
+    'closure_cancelled',
+    'closure_started',
     // get_account's disk pool fields, named in its description.
     'configured_disk_gb',
     'kept_build_gb',
