@@ -18,8 +18,19 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 - The surface tables list the account closure read and cancel
   (`GET /account/closure` and `POST /account/closure/cancel`). No tool
-  reaches them: an owner asks for a closure, and cancels it, in the
-  dashboard.
+  reaches them, on purpose: whether an account is closed is an owner's
+  decision, made in the dashboard after proving who they are, and a model has
+  no reason to read it or reverse it. The two SDKs and their CLIs wrap both
+  for a person. The README says so.
+
+### Changed
+
+- `list_audit_log`'s description now covers what the platform has added to
+  the log: an account closure being requested, cancelled or started, and
+  artifacts and retained results the platform removed early from a full store
+  (`result.evicted`). It also says that an entry the platform wrote on its own
+  has a `system` actor and names no person, and that the target is null when
+  an entry is about the whole account. The tool itself is unchanged.
 
 ## [0.30.0] - 2026-12-10
 

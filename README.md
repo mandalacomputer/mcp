@@ -251,9 +251,17 @@ credential in a model's context: minting and revoking API keys (above), and the
 three browser-connection routes (create, renew and revoke). A browser
 connection is a raw capability to drive the guest's browser; the TypeScript
 and Python SDKs' browser drivers create, renew and revoke it and keep it to
-themselves. Every other API operation has a tool, the switch for guest identity
-tokens included (`get_guest_token_setting`, `set_guest_token_setting`); the
-token itself is fetched from inside a computer, never by a tool. One body form is left out as
+themselves. Two more are left out because they are an owner's decision and not
+a model's: reading a pending account closure and cancelling it
+(`GET /api/v1/account/closure`, `POST /api/v1/account/closure/cancel`). An
+owner asks for a closure in the dashboard, after proving who they are, and a
+model has no reason to read that or reverse it; a person reads and cancels it
+in the dashboard, or with either SDK or its CLI. The account's policy switches
+are not tools for the same reason, and the audit log's export is not one
+because it is a file for a person. Every other API operation has a tool, the
+switch for guest identity tokens included (`get_guest_token_setting`,
+`set_guest_token_setting`); the token itself is fetched from inside a
+computer, never by a tool. One body form is left out as
 well: the input route's batch, and with it the batch `wait_for` check, which
 exists only inside one. The input tools take one action per call, so a model
 sees each answer before it chooses the next.
@@ -671,15 +679,22 @@ the listing is every computer the key can see.
 
 ### Audit log
 
-`list_audit_log` reads `GET /api/v1/account/audit`: who did what on the
-account, newest first, a page at a time. Sign-ins, members, API keys and OAuth
-apps, secrets, workspaces, webhooks, public URLs, computer lifecycle,
-snapshots, schedules, plan changes, account policy changes, and every action
-Mandala staff take on the account. Each entry carries its time, action (`object.verb`), target, result
-(`ok`, `refused`, `failed` or `unknown`), detail, and the actor: type, id,
-email at the time, role, how they authenticated, key id, staff label and
-address. Entries never hold content; what a computer was asked to do
-interactively is in `list_activities`.
+`list_audit_log` reads `GET /api/v1/account/audit`: what was done on the
+account and by whom, newest first, a page at a time. Sign-ins, members, API
+keys and OAuth apps, secrets, workspaces, webhooks, public URLs, computer
+lifecycle, snapshots, schedules, plan changes, account policy changes, an
+account closure being requested, cancelled or started
+(`account.closure_requested`, `account.closure_cancelled`,
+`account.closure_started`), artifacts and retained results the platform
+removed early from a full store (`result.evicted`), and every action Mandala
+staff take on the account. Each entry carries its time, action
+(`object.verb`), target, result (`ok`, `refused`, `failed` or `unknown`),
+detail, and the actor: type, id, email at the time, role, how they
+authenticated, key id, staff label and address. An entry the platform wrote
+on its own, such as `result.evicted` or `account.closure_started`, names no
+person: its actor's type is `system` and its email is null. Entries never hold
+content; what a computer was asked to do interactively is in
+`list_activities`.
 
 It takes `from` and `to` (an RFC 3339 time with a zone, or a date), `actor`
 (a user id, email, key id or staff `op_…` label), `action` (exact, or a prefix

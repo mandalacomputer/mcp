@@ -748,10 +748,11 @@ export const UNIMPLEMENTED = new Set<string>([
   // not a model's context. list_audit_log reads the same entries a page at a
   // time; a person exports from the dashboard or an SDK.
   'GET account/audit/export',
-  // A pending account closure, new on the platform: whether one is scheduled,
-  // and its cancellation. Not offered as tools: an owner asks for a closure
-  // and cancels it in the dashboard, and whether an account is closed is not a
-  // model's decision to reverse.
+  // A pending account closure: whether one is scheduled, and its
+  // cancellation. Not offered as tools, on purpose (OPL-7187): whether an
+  // account is closed is an owner's decision, made in the dashboard after
+  // proving who they are, and a model has no reason to read it or reverse it.
+  // The two SDKs and their CLIs wrap both for a person.
   'GET account/closure',
   'POST account/closure/cancel',
   // Guest identity tokens (OPL-6715) left this list in OPL-7035, reached by
