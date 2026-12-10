@@ -143,6 +143,69 @@ const workspaceMember = z.object({
   seat_suspended: z.boolean().optional(),
 });
 
+/** The platform's page bounds for the audit log. */
+const AUDIT_PAGE_MAX = 200;
+
+/**
+ * One page of the account's audit log, projected to its public fields. The
+ * open sets (action, result, actor type and via, gap reason) stay strings: a
+ * value added later is a value, not a malformed answer. Strict on `complete`,
+ * because a page relayed as whole when the platform said otherwise would let
+ * a model read a known hole as "nothing happened".
+ */
+const auditPage = z.object({
+  entries: z.array(
+    z.object({
+      id: label,
+      time: z.iso.datetime(),
+      action: label,
+      target: z.string().nullable(),
+      result: label,
+      actor: z.object({
+        type: label,
+        id: label,
+        email: z.string().nullable(),
+        role: z.string().nullable(),
+        via: label,
+        key_id: z.string().nullable(),
+        operator: z.string().nullable(),
+        ip: z.string().nullable(),
+      }),
+      detail: z.string().nullable(),
+    }),
+  ),
+  next_cursor: label.nullable(),
+  complete: z.boolean(),
+  gaps: z.array(
+    z.object({
+      from: z.iso.datetime(),
+      to: z.iso.datetime(),
+      lost: count.nullable(),
+      reason: label,
+    }),
+  ),
+  retention_days: z.number().int().positive(),
+});
+
+/** A bound of the audit window: an RFC 3339 time with a zone, or a calendar date. */
+const auditTimeArg = z
+  .string()
+  .refine(
+    (v) =>
+      z.iso.date().safeParse(v).success || z.iso.datetime({ offset: true }).safeParse(v).success,
+    'Use an RFC 3339 time with a zone (2026-12-01T00:00:00Z) or a date (2026-12-01).',
+  );
+
+/** `actor`, `action` and `target`: 1 to 254 printable characters, as the platform takes them. */
+const auditFilterArg = z
+  .string()
+  .min(1)
+  .max(254)
+  .refine(
+    (v) => ![...v].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f),
+    'No control characters.',
+  );
+
 // What a workspace delete answers: the ack, and how many keys went with it.
 const workspaceDeleted = z.object({ ok: z.literal(true), revoked_keys: count });
 
@@ -451,6 +514,64 @@ export const registerAccount: Registrar = (server, session) => {
             'Configured CPU/disk cover kept computers; running or reserved RAM includes current reservations. ' +
             diskRoom +
             'Units are CPU, MB, GB and snapshot bytes as named. Use get_usage for historical metered consumption.',
+          data,
+        );
+      }),
+  );
+
+  server.registerTool(
+    'list_audit_log',
+    {
+      title: "Read the account's audit log",
+      description:
+        "The account's audit log, newest first, a page at a time: who did what on the account. Sign-ins, members invited, joined, removed and re-roled, API keys and OAuth apps, secrets, workspaces, webhooks, public URLs, computers created, deleted, started, stopped, resized, moved and cloned, snapshots, schedules, plan changes, and every action Mandala staff take on the account. Each entry has time, action (object.verb, such as computer.start or member.role_changed), target, result (ok; refused: the platform said no; failed; unknown: the answer was lost, so it may or may not have happened), detail, and actor: type (user, operator for Mandala staff, system for the platform), id, email at the time, role, via (session, api-key, oauth, support-session for staff signed in as a person, operator-console, system), key_id, operator (the staff member's op_ label) and ip. Entries never hold content: no command, typed text, file or secret value; what a computer was asked to do interactively is in list_activities. READ complete BEFORE SAYING SOMETHING DID NOT HAPPEN: when it is false, entries are known to be missing and gaps says when. Pass next_cursor back as cursor, with the SAME filters, for the next, older page; it is null on the last. Kept for retention_days (90). OWNERS ONLY, with a key that is not confined to a workspace or to computers: anything else is refused with 403 — relay that rather than retrying. A 503 means the log cannot be read right now; it is never answered as an empty log.",
+      inputSchema: z.strictObject({
+        from: auditTimeArg.optional().describe('Only entries at or after this time.'),
+        to: auditTimeArg.optional().describe('Only entries before this time.'),
+        actor: auditFilterArg
+          .optional()
+          .describe(
+            "Who acted: a user id, an email address, an API key id, or a staff member's op_ label.",
+          ),
+        action: auditFilterArg
+          .optional()
+          .describe(
+            'An exact action such as computer.start, or a prefix ending in .* such as computer.*.',
+          ),
+        target: auditFilterArg.optional().describe('An exact target, such as a computer id.'),
+        cursor: z
+          .string()
+          .min(1)
+          .optional()
+          .describe('The next_cursor of the page before; send the same filters with it.'),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(AUDIT_PAGE_MAX)
+          .optional()
+          .describe(`Entries per page, 1 to ${AUDIT_PAGE_MAX}; the platform defaults to 50.`),
+      }),
+      annotations: readAnnotations,
+    },
+    ({ from, to, actor, action, target, cursor, limit }, extra) =>
+      metadataCall(async () => {
+        const data = metadata(
+          auditPage,
+          await session.api.json('GET', P.ACCOUNT_AUDIT, {
+            query: { from, to, actor, action, target, cursor, limit },
+            signal: extra.signal,
+          }),
+        );
+        const n = data.entries.length;
+        return said(
+          (data.complete
+            ? ''
+            : `INCOMPLETE: entries are known to be missing in this window (${data.gaps.length} gap${data.gaps.length === 1 ? '' : 's'} below); an absence here is not evidence that something did not happen. `) +
+            (n ? `${n} entr${n === 1 ? 'y' : 'ies'}, newest first.` : 'No entries match.') +
+            (data.next_cursor
+              ? ` More: pass cursor=${data.next_cursor} with the same filters for the next, older page.`
+              : ''),
           data,
         );
       }),

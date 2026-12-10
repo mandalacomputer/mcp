@@ -740,9 +740,9 @@ export const UNIMPLEMENTED = new Set<string>([
   // switching an account's own restrictions on or off.
   'GET account/policy',
   'PATCH account/policy',
-  // The account's audit log (platform OPL-7136): owner-only reads of who did
-  // what on the account, and its export. No tool reaches them yet.
-  'GET account/audit',
+  // The audit log's export (platform OPL-7136): CSV or JSON Lines for a file,
+  // not a model's context. list_audit_log reads the same entries a page at a
+  // time; a person exports from the dashboard or an SDK.
   'GET account/audit/export',
   // Guest identity tokens (OPL-6715) left this list in OPL-7035, reached by
   // get_guest_token_setting and set_guest_token_setting. The token itself is

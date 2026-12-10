@@ -132,6 +132,20 @@ export const EXERCISE: Record<string, Record<string, unknown>[]> = {
   move_computer: [{ ram_mb: 26000, cpu: 2, disk_gb: 40 }],
   list_moves: [{}],
   get_account: [{}],
+  // The audit log (OPL-7140): a bare page, then every filter and paging
+  // parameter it can send.
+  list_audit_log: [
+    {},
+    {
+      from: '2026-12-01T00:00:00Z',
+      to: '2026-12-09',
+      actor: 'dev@example.com',
+      action: 'computer.*',
+      target: 'vm-1',
+      cursor: 'c1',
+      limit: 10,
+    },
+  ],
   // Both bounds, because a call that names neither cannot show the parameter
   // sweep that this server can send either.
   get_usage: [{}, { from: '2026-08-01T00:00:00Z', to: '2026-08-22T00:00:00Z' }],

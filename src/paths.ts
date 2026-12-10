@@ -46,6 +46,8 @@ export const USAGE = 'usage';
 export const CREDITS = 'credits';
 /** Current account plan ceilings, consumption and advisory remaining quota. */
 export const ACCOUNT = 'account';
+/** The account's audit log, a page at a time. Owners only, with an account-wide key. */
+export const ACCOUNT_AUDIT = 'account/audit';
 /**
  * How long automatic snapshots are kept — the plan's retention window.
  *

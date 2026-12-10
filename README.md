@@ -239,6 +239,8 @@ which says nothing about the path; `isTransient` is false for both.
 
 **Account quota** — `get_account`
 
+**Audit log** — `list_audit_log`
+
 **Who you are** — `whoami`, `list_api_keys`, `list_workspaces`,
 `get_workspace`, `list_workspace_members`, `create_workspace`,
 `rename_workspace`, `delete_workspace`. Minting and revoking API keys are
@@ -477,7 +479,7 @@ with an error listing all valid tags.
 
 | Tag | Tools |
 | --- | --- |
-| `account` | `get_account`, `whoami`, `list_api_keys`, `list_workspaces`, `get_workspace`, `list_workspace_members`, `create_workspace`, `rename_workspace`, `delete_workspace` |
+| `account` | `get_account`, `list_audit_log`, `whoami`, `list_api_keys`, `list_workspaces`, `get_workspace`, `list_workspace_members`, `create_workspace`, `rename_workspace`, `delete_workspace` |
 | `computers` | `list_computers`, `get_computer`, `use_computer`, `wait_for_computer`, `get_desktop_url`, `list_sizes` |
 | `lifecycle` | `create_computer`, `start_computer`, `stop_computer`, `suspend_computer`, `restart_computer`, `update_computer`, `clone_computer`, `delete_computer`, `move_computer_to_workspace`, `move_computer`, `list_moves`, `get_operation`, `list_operations`, `wait_for_operation` |
 | `input` | `screenshot`, `click`, `type_text`, `paste_text`, `press_key`, `scroll`, `drag`, `move_mouse`, `mouse_button`, `cursor_position`, `wait` |
@@ -666,6 +668,33 @@ and so is `'unassigned'` from a confined key. Left out, these two tools apply
 the saved profile's default workspace, as the secret tools do (see above);
 with no default, the computer goes in the key's own workspace or in none, and
 the listing is every computer the key can see.
+
+### Audit log
+
+`list_audit_log` reads `GET /api/v1/account/audit`: who did what on the
+account, newest first, a page at a time. Sign-ins, members, API keys and OAuth
+apps, secrets, workspaces, webhooks, public URLs, computer lifecycle,
+snapshots, schedules, plan changes, and every action Mandala staff take on the
+account. Each entry carries its time, action (`object.verb`), target, result
+(`ok`, `refused`, `failed` or `unknown`), detail, and the actor: type, id,
+email at the time, role, how they authenticated, key id, staff label and
+address. Entries never hold content; what a computer was asked to do
+interactively is in `list_activities`.
+
+It takes `from` and `to` (an RFC 3339 time with a zone, or a date), `actor`
+(a user id, email, key id or staff `op_…` label), `action` (exact, or a prefix
+ending in `.*`), `target`, `limit` (1 to 200, default 50) and `cursor`; all
+are optional and checked before the request is sent. Pass `next_cursor` back as
+`cursor` with the same filters for the next, older page. When the platform
+knows entries are missing in the window, `complete` is false, `gaps` says when,
+and the answer leads with `INCOMPLETE` so a model does not read a hole as
+"nothing happened".
+
+Owners only, with a key that is not confined to a workspace or to computers;
+anything else is the platform's 403, relayed. It is a read
+(`readOnlyHint: true`) in the `account` tag. The CSV and JSON Lines export is
+not a tool: it is a file for a person, which the dashboard and both SDKs
+download.
 
 ### Current account quota
 
