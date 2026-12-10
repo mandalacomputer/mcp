@@ -14,6 +14,13 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Added
+
+- The surface tables list the account closure read and cancel
+  (`GET /account/closure` and `POST /account/closure/cancel`). No tool
+  reaches them: an owner asks for a closure, and cancels it, in the
+  dashboard.
+
 ## [0.30.0] - 2026-12-10
 
 ### Added
