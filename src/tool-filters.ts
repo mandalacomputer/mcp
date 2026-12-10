@@ -4,6 +4,7 @@ import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 export const TOOL_TAGS = {
   account: [
     'get_account',
+    'list_audit_log',
     'whoami',
     'list_api_keys',
     'list_workspaces',

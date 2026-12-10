@@ -3614,6 +3614,10 @@ describe('the tools our own prose tells a model to call', () => {
     'allow_partial',
     'ram_mb',
     'disk_gb',
+    // list_audit_log's fields and an example action, named in its description.
+    'key_id',
+    'retention_days',
+    'role_changed',
     // get_account's disk pool fields, named in its description.
     'configured_disk_gb',
     'kept_build_gb',
@@ -5437,6 +5441,8 @@ describe('the event tools and what their annotations claim', () => {
           'list_agent_schedules',
           // Read the retained store's rows and quota usage only (OPL-6587).
           'list_artifacts',
+          // Reads only (OPL-7140).
+          'list_audit_log',
           'list_results',
           // Reads only; never a raw key (OPL-5053).
           'list_api_keys',

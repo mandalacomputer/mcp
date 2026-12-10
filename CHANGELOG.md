@@ -16,6 +16,15 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ### Added
 
+- **`list_audit_log`** reads the account's audit log, newest first, a page at
+  a time: who did what (time, action, target, result, detail, and the actor's
+  type, id, email at the time, role, how they authenticated, key id, staff
+  label and address). Filters `from`, `to`, `actor`, `action` (exact or a `.*`
+  prefix) and `target`, with `limit` (1 to 200) and `cursor` paging, all
+  checked before the request. When the platform knows entries are missing the
+  answer leads with `INCOMPLETE` and carries the gaps. Owners only, with a key
+  not confined to a workspace or to computers. Read-only, in the `account`
+  tag. The export is deliberately not a tool.
 - The surface tables list the account policy read and write
   (`GET` and `PATCH /account/policy`) and its `require_mfa` switch. No tool reaches them: an owner
   decides an account's policy in the dashboard.

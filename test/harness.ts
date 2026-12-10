@@ -1070,6 +1070,7 @@ function respond(
   // either were a prefix of the other — they are not, and the two are kept
   // adjacent so that stays visible.
   if (path === '/account' && method === 'GET') return json(ACCOUNT_QUOTA);
+  if (path === '/account/audit' && method === 'GET') return json(AUDIT_LOG_PAGE);
   if (path === '/usage') return json(USAGE);
   if (path === '/credits' && method === 'GET') return json(credits);
   if (path === '/retention') return json(RETENTION);
@@ -1547,6 +1548,34 @@ export async function connect(cfg: Partial<ServerConfig> = {}) {
     },
   };
 }
+
+/** One page of `GET /account/audit`, as the platform answers it. */
+export const AUDIT_LOG_PAGE = {
+  entries: [
+    {
+      id: 'aud_1042',
+      time: '2026-12-08T14:03:11.204Z',
+      action: 'computer.start',
+      target: 'vm-3f9a1c2e',
+      result: 'ok',
+      actor: {
+        type: 'user',
+        id: 'usr-6b1e0c4d8a2f9e73',
+        email: 'dev@example.com',
+        role: 'member',
+        via: 'api-key',
+        key_id: 'key-8c2d4e6f0a1b',
+        operator: null,
+        ip: '203.0.113.24',
+      },
+      detail: null,
+    },
+  ],
+  next_cursor: null,
+  complete: true,
+  gaps: [],
+  retention_days: 90,
+};
 
 /** Synthetic public account quota report; partial variants are tested separately. */
 export const ACCOUNT_QUOTA = {
