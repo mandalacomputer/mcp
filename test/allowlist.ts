@@ -46,6 +46,8 @@ export const V1_ROUTES: Route[] = [
   r('PATCH', 'account/policy'),
   r('GET', 'account/audit'),
   r('GET', 'account/audit/export'),
+  r('GET', 'account/closure'),
+  r('POST', 'account/closure/cancel'),
 
   r('GET', 'computers'),
   r('POST', 'computers'),
@@ -303,6 +305,8 @@ export const PARAMETERS: ReadonlyMap<string, readonly string[]> = new Map([
       'query:to',
     ],
   ],
+  ['GET account/closure', []],
+  ['POST account/closure/cancel', []],
 
   // `state` narrows the listing to the control plane's own record of a machine
   // — live, unreachable, deleting, deleted, lost (OPL-4554). Read
@@ -744,6 +748,12 @@ export const UNIMPLEMENTED = new Set<string>([
   // not a model's context. list_audit_log reads the same entries a page at a
   // time; a person exports from the dashboard or an SDK.
   'GET account/audit/export',
+  // A pending account closure, new on the platform: whether one is scheduled,
+  // and its cancellation. Not offered as tools: an owner asks for a closure
+  // and cancels it in the dashboard, and whether an account is closed is not a
+  // model's decision to reverse.
+  'GET account/closure',
+  'POST account/closure/cancel',
   // Guest identity tokens (OPL-6715) left this list in OPL-7035, reached by
   // get_guest_token_setting and set_guest_token_setting. The token itself is
   // fetched from inside a computer, which a tool here never is.
