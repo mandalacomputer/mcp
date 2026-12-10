@@ -674,8 +674,8 @@ the listing is every computer the key can see.
 `list_audit_log` reads `GET /api/v1/account/audit`: who did what on the
 account, newest first, a page at a time. Sign-ins, members, API keys and OAuth
 apps, secrets, workspaces, webhooks, public URLs, computer lifecycle,
-snapshots, schedules, plan changes, and every action Mandala staff take on the
-account. Each entry carries its time, action (`object.verb`), target, result
+snapshots, schedules, plan changes, account policy changes, and every action
+Mandala staff take on the account. Each entry carries its time, action (`object.verb`), target, result
 (`ok`, `refused`, `failed` or `unknown`), detail, and the actor: type, id,
 email at the time, role, how they authenticated, key id, staff label and
 address. Entries never hold content; what a computer was asked to do
