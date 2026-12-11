@@ -201,7 +201,7 @@ describe('public URL tools', () => {
     expect(text).toMatch(advice);
     expect(text).toContain(`"code": "${code}"`);
     // Never the generic readings the status would otherwise get.
-    expect(text).not.toContain('a role that changed or an account suspended');
+    expect(text).not.toContain('a role that changed, an account suspended');
     expect(text).not.toContain('worth sending again');
     expect(text).not.toContain('the platform did not say whether this clears');
   });

@@ -390,7 +390,7 @@ describe('flat and nested chat failures', () => {
   it('keeps account advice for a 403 the platform marked revoked', async () => {
     answer({ error: { message: 'account suspended', code: 403, reason: 'revoked' } }, 403);
     const result = await connection.call('run_agent_chat', task);
-    expect(text(result)).toContain('a role that changed or an account suspended');
+    expect(text(result)).toContain('a role that changed, an account suspended');
     expect(text(result)).not.toContain('permission_error');
   });
   it('says a bodiless 524 is the edge cutting a request that does not stream', async () => {

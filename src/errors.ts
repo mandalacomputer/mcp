@@ -318,7 +318,18 @@ export function codeAdvice(err: APIError): string | undefined {
   // The word first, as in isTransient: a reason this version knows, beside any
   // code but WORKSPACE_MOVING (whose advice reads the word itself), is the
   // more specific answer, and its own advice is given instead.
-  if (err.code !== 'WORKSPACE_MOVING' && reasonKind(err.reason) !== undefined) return undefined;
+  // The account-policy codes are the exception: the platform sends each with a
+  // permanent word (`revoked`, `unsupported`), and that word's own sentence
+  // names the wrong cause (a role or a suspension, or "another step first")
+  // where the code names the actual one. A permanent word and this advice
+  // agree that nothing changes by sending it again.
+  const kind = reasonKind(err.reason);
+  if (
+    err.code !== 'WORKSPACE_MOVING' &&
+    kind !== undefined &&
+    !(kind === 'permanent' && CODE_OVER_REASON.has(err.code ?? ''))
+  )
+    return undefined;
   switch (err.code) {
     case 'LABEL_TAKEN':
       return 'that label is taken, and this does not clear by waiting. A label is never given to a second account, so one another account has ever held, or one the platform has blocked, reads as taken, as does one a URL of this account holds now (list_public_urls shows those). Choose another label, or leave label out to have one picked';
@@ -343,6 +354,18 @@ export function codeAdvice(err: APIError): string | undefined {
       return 'this account moved to a plan that includes less storage, the notice period after that change has ended, and it still stores more than the plan includes, in computer disks and template builds or in snapshots. Nothing was done, and neither retrying nor waiting changes it until what it stores fits: say that computers or snapshots it no longer needs must be deleted, or a larger plan chosen';
     case 'MACOS_LICENCE_REQUIRED':
       return 'this computer runs macOS and the account has not accepted Apple\u2019s macOS licence. Nothing was done, and sending it again answers the same until then: say that an owner of the account accepts the licence on the Billing page';
+    case 'MACOS_PLAN_REQUIRED':
+      return 'this computer runs macOS, which runs only on pay as you go or the Internal plan, and this account is on another plan (the sentence says which). Nothing was done: the computer was not started, restored or resumed, and neither retrying nor waiting changes that until the plan changes: say that a macOS computer needs pay as you go, or that support can help';
+    case 'store_not_encrypted':
+      // A platform-wide rule on making a new computer or copy (create, clone,
+      // template build), not an account setting.
+      return 'new computers are made only on hosts verified as encrypting their storage, and what this would be made from is on a host that is not verified right now. Nothing was done: no computer or copy was made, and the source is unchanged and can still be used where it is. Sending it again at once gets the same answer; a later try may work once that host is verified again, so say so rather than retrying in a loop, and the user can contact support';
+    case 'MFA_REQUIRED':
+      return 'this account requires two-factor authentication, and the person this key acts as has not set it up. It is not a role, a suspension or anything wrong with the computer, and neither retrying nor another key for the same person changes it: tell the user to set it up in the dashboard under Settings, Security, after which the same key works. It can be decided partway through a call, so check what already took effect before repeating anything that writes';
+    case 'AGENT_DISABLED_BY_POLICY':
+      return 'the account\u2019s policy has turned the built-in agent off (disable_agent), so nothing was sent to a model provider and nothing was done. Do not retry and do not look for another route to the same thing: tell the user an owner of the account can change it in the dashboard, in Settings under Policies, unless support set it';
+    case 'SNAPSHOT_SCHEDULES_DISABLED_BY_POLICY':
+      return 'the account\u2019s policy has turned snapshot schedules off (disable_snapshot_schedules), so no schedule was set. A snapshot taken by hand (create_snapshot) still works, and a schedule can still be removed. Do not retry and do not look for another route to the same thing: tell the user an owner of the account can change it in the dashboard, in Settings under Policies, unless support set it';
     case 'result_quota_exhausted':
       return `the computer\u2019s or the account\u2019s retained quota is full (${err.reason === 'account_quota' ? 'the account\u2019s' : err.reason === 'computer_quota' ? 'the computer\u2019s' : 'which one is in reason'}). Nothing was captured, and retrying does not help: it clears only when retained objects expire or are deleted. Call list_artifacts and list_results to see what is held, and delete_artifact or delete_result what is no longer needed`;
     case 'result_capacity':
@@ -393,6 +416,17 @@ function shortfall(err: APIError): string {
   return `: ${usd(has)} counts toward this start and it needs ${usd(needs)}`;
 }
 
+/**
+ * Codes whose advice {@link codeAdvice} gives over the permanent `reason` word
+ * they arrive with: `MFA_REQUIRED` with `revoked`, and the two policy switches
+ * with `unsupported`.
+ */
+const CODE_OVER_REASON: ReadonlySet<string> = new Set([
+  'MFA_REQUIRED',
+  'AGENT_DISABLED_BY_POLICY',
+  'SNAPSHOT_SCHEDULES_DISABLED_BY_POLICY',
+]);
+
 /** The status each code in {@link codeAdvice} arrives with. */
 const CODE_STATUS: Readonly<Record<string, number>> = {
   LABEL_TAKEN: 409,
@@ -408,6 +442,11 @@ const CODE_STATUS: Readonly<Record<string, number>> = {
   TRIAL_CREATE_PENDING: 409,
   STORAGE_OVER_PLAN: 402,
   MACOS_LICENCE_REQUIRED: 403,
+  MACOS_PLAN_REQUIRED: 403,
+  store_not_encrypted: 409,
+  MFA_REQUIRED: 403,
+  AGENT_DISABLED_BY_POLICY: 403,
+  SNAPSHOT_SCHEDULES_DISABLED_BY_POLICY: 403,
   result_quota_exhausted: 409,
   result_capacity: 429,
 };
@@ -715,7 +754,7 @@ export function statusAdvice(status: number | undefined, reason?: string): strin
       return 'check the request method against the received Allow metadata, when present. Do not automatically switch methods or replay this request';
     case 403:
       return reason === 'revoked'
-        ? 'this account does not permit this — a role that changed or an account suspended, rather than anything wrong with the computer. Retrying does not help, and it can be decided partway through a call, so check what already took effect before repeating anything that writes'
+        ? 'this account does not permit this — a role that changed, an account suspended, or two-factor authentication the account now requires and the person this key acts as has not set up (the sentence above says which), rather than anything wrong with the computer. Retrying does not help, and it can be decided partway through a call, so check what already took effect before repeating anything that writes'
         : 'this credential may not do this, and the sentence above says why: a role too low for it, an API key limited to a workspace, to some computers or by an expiry, an email address not verified yet, or an account suspended. It is nothing wrong with the computer. Retrying does not help, and it can be decided partway through a call, so check what already took effect before repeating anything that writes';
     case 402:
       return 'the plan on this account, as it stands now, does not cover what was asked for. Not a fault on the computer and not something waiting fixes — say what was refused';
@@ -756,7 +795,13 @@ export function agentRunAdvice(
   if (status === 402 && topUp) return creditsExhaustedAdvice(topUp, tool);
   const noReplay = `Do not call ${tool} again with the same task: completed steps were already billed, so read what they did first`;
   if (status === 403 && reason === 'revoked') {
-    return `this Mandala account no longer permits the run — a role that changed or an account suspended, not anything wrong with the computer. Nothing you can send changes that, and a new credential does not either: say what was refused and stop. ${noReplay}`;
+    return `this Mandala account no longer permits the run — a role that changed, an account suspended, or two-factor authentication the account now requires and the person this key acts as has not set up (the sentence says which), not anything wrong with the computer. Nothing you can send changes that, and a new credential does not either: say what was refused and stop. ${noReplay}`;
+  }
+  // The platform's own refusal, not the provider's: a provider's status is
+  // relayed with no word. Today that is the account's policy turning the
+  // built-in agent off while the run was under way.
+  if (status === 403 && reason === 'unsupported') {
+    return `the Mandala platform stopped the run, not the model provider and not the computer: most likely the account's policy turned the built-in agent off (the sentence says what stopped it), and nothing more is sent to a model provider while it is off. Do not retry and do not look for another route to the same thing: tell the user an owner of the account can change it in the dashboard, in Settings under Policies, unless support set it. ${noReplay}`;
   }
   if (status === 403) {
     return `the model provider may have refused the configured model key (its permission_error: the key cannot use this model or this feature). The Mandala plan is not the cause and neither is the computer; check the model-provider account and the model name. ${noReplay}`;

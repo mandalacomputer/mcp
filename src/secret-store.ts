@@ -34,7 +34,11 @@ export type SecretLimits = {
   value_max_bytes: number;
   /** How many the account may hold at once, across every workspace. Deleting frees a place. */
   active_per_account: number;
-  /** How many the account may ever create, deleted ones included. Deleting does not free one. */
+  /**
+   * How many the account may hold counting deleted ones still kept. Deleting one
+   * nothing uses frees its place at once; one a computer, credential gateway or
+   * egress proxy still uses keeps counting until nothing uses it any more.
+   */
   created_per_account: number;
 };
 

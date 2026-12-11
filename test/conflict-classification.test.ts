@@ -169,11 +169,11 @@ describe('what a model is told', () => {
   it('gives a 403 PUBLIC_URLS_BLOCKED its own advice, not a role or a suspension', () => {
     const text = textOf(failed(err(403, { error: 'x', code: 'PUBLIC_URLS_BLOCKED' })));
     expect(text).toContain('turned public URLs off');
-    expect(text).not.toContain('a role that changed or an account suspended');
+    expect(text).not.toContain('a role that changed, an account suspended');
     // An ordinary 403 keeps the status's own sentence.
     expect(textOf(failed(err(403, { error: 'x' })))).toContain('a role too low');
     expect(textOf(failed(err(403, { error: 'x', reason: 'revoked' })))).toContain(
-      'a role that changed or an account suspended',
+      'a role that changed, an account suspended',
     );
   });
 
