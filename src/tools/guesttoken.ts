@@ -47,7 +47,7 @@ function settingLine(id: string, s: Setting): string {
 }
 
 const ABOUT =
-  'A guest token lets a program running on the computer call this API as that computer, with no API key on its disk: fetched from inside the computer, it works for one hour, reaches only that computer, at no more than the member role. A copy taken off the computer works from anywhere until it expires or is revoked.';
+  'A guest token lets a program running on the computer call this API as that computer, with no API key on its disk: fetched from inside the computer, it works for one hour, reaches only that computer, at no more than the member role. It may not run a command (exec), send input, or write or upload a file to the computer: those answer 403, so a program that needs them uses an API key. Besides expiring, being revoked and this switch going off, it ends when an API key or connected app that could reach the computer is revoked or the key expires, and none is issued there for ten minutes after. A copy taken off the computer works from anywhere until it ends.';
 
 export const registerGuestTokens: Registrar = (server, session) => {
   server.registerTool(

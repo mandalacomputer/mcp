@@ -14,6 +14,49 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Changed
+
+- The secret tools no longer call the 1000-secret cap a lifetime limit.
+  `list_secrets`, `create_secret` and `delete_secret` now say what the platform
+  counts: secrets held, counting deleted ones still kept. Deleting a secret
+  nothing uses frees its place at once; one a computer, credential gateway or
+  egress proxy still uses keeps counting until nothing uses it. An agent at the
+  cap is now told that deleting unused secrets makes room.
+- The guest-token tools (`get_guest_token_setting`, `set_guest_token_setting`)
+  and the README say that a guest token may not run a command (`exec`), send
+  input, or write or upload a file (those answer `403`; use an API key), and
+  that a token ends early when an API key or connected app that could reach the
+  computer is revoked or the key expires, with none issued there for ten
+  minutes after.
+- `list_webhook_deliveries`, `test_webhook` and the README describe how
+  deliveries are kept now: finished ones for seven days and at most the newest
+  200 in each finished state (`delivered`, `exhausted`, `dropped`), and events
+  dropped while the queue is full as one `dropped` delivery per stretch whose
+  `last_error` counts them (`queue full: N events dropped`). The `before`
+  parameter says to start again from the newest page when a pruned id is
+  refused.
+- New advice for refusal codes the platform sends: `MACOS_PLAN_REQUIRED` (403:
+  a macOS computer is not started, restored or resumed off pay as you go or the
+  Internal plan, final until the plan changes), `store_not_encrypted` (409:
+  nothing was made, the source is unchanged, a later try may work),
+  `MFA_REQUIRED` (403: the account requires two-factor authentication the
+  person behind the key has not set up), and `AGENT_DISABLED_BY_POLICY` and
+  `SNAPSHOT_SCHEDULES_DISABLED_BY_POLICY` (403: the account's policy turned the
+  built-in agent or snapshot schedules off; an owner changes it in Settings,
+  under Policies). The last three arrive with `reason` `revoked` or
+  `unsupported`, whose generic sentences named a changed role, a suspension or
+  "another step first"; the code's sentence is now given instead. A run the
+  policy stops part way through is no longer described as the model provider
+  refusing the model key. The account policy and closure routes remain
+  deliberately not tools.
+
+### Fixed
+
+- The 0.30.0 entry below described the encrypted-storage refusal as an account
+  setting that also applies to restores and moves. It is a platform-wide rule,
+  returned with `code` `store_not_encrypted` on creating, cloning or building
+  a new computer or copy, not on a restore or a move. The entry is corrected.
+
 ## [0.31.0] - 2026-12-10
 
 ### Added
@@ -52,10 +95,12 @@ are wording changes, and they are behaviour changes in the way that matters.
   decides an account's policy in the dashboard.
 - A computer's summary line says `disk encrypted at rest` when the platform
   reports its disk is on encrypted storage (`disk_encrypted`, which the
-  structured result carries either way). An account can require that its
-  computers are stored only on encrypted storage; a create, clone, restore,
-  build or move that cannot meet that is refused with `code`
-  `store_not_encrypted`, and the refusal's message says so.
+  structured result carries either way). New computers and copies are made
+  only on storage the platform has verified as encrypted; a create, clone or
+  build that cannot meet that is refused with `code` `store_not_encrypted`,
+  and the refusal's message says so. (Corrected after release: this entry
+  first described it as an account setting that also covered restores and
+  moves.)
 
 ## [0.29.0] - 2026-12-08
 

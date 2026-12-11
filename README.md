@@ -378,7 +378,12 @@ and its guest answers, a few seconds before its secrets land, so
 `get_guest_token_setting`, `set_guest_token_setting`. A program running on a
 computer can fetch a guest identity token from an address only the computer
 reaches; it works for one hour, reaches only that computer, at no more than the
-member role. Neither tool ever answers a token: they read and flip the switch.
+member role. It may not run a command (`exec`), send input, or write or upload
+a file to the computer: those answer `403`, so a program that needs them uses an
+API key. Besides expiring, being revoked and the switch going off, a token ends
+when an API key or connected app that could reach the computer is revoked or
+the key expires, and none is issued there for ten minutes after. Neither tool
+ever answers a token: they read and flip the switch.
 `get_guest_token_setting` says whether it is on (the default), how many
 unexpired tokens the computer holds and the address they are fetched from.
 `set_guest_token_setting` with `enabled: false` stops new fetches and revokes
@@ -942,7 +947,13 @@ is the only way to another. This server only sets webhooks up and reads how
 they are doing — it does not receive them and has no `verify`, because a
 server with no endpoint has nothing to verify. `list_webhook_deliveries` is
 where a delivery that ran out of retries, or was dropped because the queue was
-full, shows up; nothing is dropped without a record. It reads the newest hundred
+full, shows up; while the account is active, nothing is dropped silently.
+Events dropped while the queue is full are one `dropped` delivery per stretch,
+for the first of them, whose `last_error` counts them (`queue full: N events
+dropped`), so read the count there rather than counting rows. Finished
+deliveries are kept until seven days after they were queued, and at most the
+newest 200 in each finished state (`delivered`, `exhausted`, `dropped`), so on
+a busy subscription an older one can be gone much sooner. It reads the newest hundred
 by default: `state` filters (`exhausted`, `dropped` and so on), `limit` takes
 1 to 100, and `before` pages back from a delivery id. A delivery exhausts about
 fourteen hours after it was queued, so on a busy subscription ask for
