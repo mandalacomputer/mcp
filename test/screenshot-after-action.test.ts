@@ -514,6 +514,33 @@ describe('screenshot after an input action', () => {
       expect(textOf(res)).not.toMatch(/worth sending again|works once it finishes/);
     });
 
+    it.each([
+      ['a server error with no body', () => new Response('', { status: 500 })],
+      [
+        'a proxy page in place of the answer',
+        () => new Response('<html>Bad gateway</html>', { status: 502 }),
+      ],
+      [
+        'a server error whose body broke off',
+        () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode('{"ok":false,"completed":0,'));
+                controller.error(new TypeError('terminated'));
+              },
+            }),
+            { status: 500, headers: { 'Content-Type': 'application/json' } },
+          ),
+      ],
+    ])('says how far the action got is unknown after %s', async (_name, answer) => {
+      const { res, sent } = await run('click', { x: 1, y: 2, screenshot: true }, answer);
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toContain('does not say how far it got');
+      expect(textOf(res)).not.toContain('Bad gateway</html>');
+      expect(sent).toHaveLength(1);
+    });
+
     it('says the outcome is unknown after an answer too large to read', async () => {
       // Past the 48 MiB JSON read limit, streamed so the test does not hold it.
       const chunk = new Uint8Array(1024 * 1024).fill(0x20);

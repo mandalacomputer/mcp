@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   APIError,
   ConflictError,
+  OriginUnreachableError,
   OversizedBodyError,
   reasonKind,
   UnreadableBodyError,
@@ -18,6 +19,7 @@ import {
   MAX_INLINE_IMAGE_BYTES,
   refused,
   said,
+  unavailableAdvice,
 } from '../format.js';
 import * as P from '../paths.js';
 import type { Registrar } from './types.js';
@@ -753,7 +755,27 @@ export const registerInput: Registrar = (server, session) => {
           `${what}. The action was sent before that answer came back, so whether it happened is unknown: look before sending it again.`,
         );
       }
-      if (!(err instanceof APIError) || !isBatchAnswer(err.body)) throw err;
+      if (!(err instanceof APIError)) throw err;
+      if (!isBatchAnswer(err.body)) {
+        // A server-side failure whose answer is not a batch's — one whose body
+        // broke off or was not the platform's, from a proxy in between — says
+        // nothing of how far the action got. Said so, rather than left as a
+        // bare status. Not where the answer itself says: an origin that was
+        // never reached started nothing, and a 503's own advice already says
+        // a change may or may not have happened.
+        if (
+          err.status >= 500 &&
+          !(err instanceof OriginUnreachableError) &&
+          unavailableAdvice(err) === undefined
+        ) {
+          return failed(
+            err,
+            true,
+            'the action was sent, and this answer does not say how far it got: it may have happened in full, in part or not at all. Look before sending it again',
+          );
+        }
+        throw err;
+      }
       // A batch that stopped part way. Its own advice, in place of the advice
       // for the status or the platform's word: a stopped batch may carry a
       // word that clears (`contention`), and "worth sending again" about an
