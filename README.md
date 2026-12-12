@@ -1409,20 +1409,25 @@ refusal. Inspect recorded work before another run; no key fallback, login or
 automatic replay is performed. Nested error reasons and in-band stream errors
 do not grant permission to replay a partly completed run.
 
-For desktop events, use the returned `events_url` and its desktop capability
-in a WebSocket client. A REST Bearer key alone is not sufficient; the HTTP
-events response provides JSON guidance rather than another login flow. When
-the computer's `vnc` object also reports `subprotocol_auth: true`, the
-capability can leave the URL instead: open `events_url` without its `token`
-parameter and offer the subprotocols `mandala.v1` and `mandala.auth.<token>`,
-the token encoded as base64url without padding. The token in the URL is
+For desktop events, use the returned `events_url` and its desktop capability,
+the `vnc.token` field, in a WebSocket client. A REST Bearer key alone is not
+sufficient; the HTTP events response provides JSON guidance rather than another
+login flow. When the computer's `vnc` object also reports
+`subprotocol_auth: true`, the capability can leave the URL instead: open
+`events_url` without any `token` parameter and offer the subprotocols
+`mandala.v1` and `mandala.auth.<token>`, `vnc.token` encoded as base64url
+without padding. Take the credential from `vnc.token` rather than from the
+URL, which is not promised to keep carrying it. The token in the URL is
 deprecated as of 2026-12-12 and stops working on 2027-01-11: from that date a
 socket that presents its credential only as `?token=` is refused with the
 `401` a missing credential gets. This server's own event stream uses the
-subprotocol form whenever the computer offers it; a `webSocket` factory you
-give `Session` does too only when it is marked `acceptsProtocols: true`, and
-one that is not keeps the URL form. A computer that does not offer it is
-connected with the URL form, which is refused from that date as well.
+subprotocol form whenever the computer offers it, with the credential from
+`vnc.token`, so it works the same whether or not the URL carries `?token=`. A
+`webSocket` factory you give `Session` gets that form when it is marked
+`acceptsProtocols: true`; one that is not keeps the URL form while the URL
+carries a token, and is called with the protocols when it does not. A
+computer that does not offer it is connected with the URL form, which is
+refused from that date as well.
 
 **Desktop links are credentials.** `get_desktop_url` returns the watch-only URL
 by default — the platform drops input on that socket, so it is safe to hand to

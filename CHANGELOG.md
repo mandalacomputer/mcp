@@ -39,6 +39,22 @@ are wording changes, and they are behaviour changes in the way that matters.
   nothing a tool sends or answers changes.
   `paste_text`, `mouse_button`, `wait` and `cursor_position` do not take it.
 
+### Changed
+
+- **The event stream takes its socket credential from the field that carries
+  it, not out of the URL.** `poll_events`, `wait_for_event` and the rest of
+  the event stream read the credential from the computer's `vnc.token` and,
+  wherever `vnc.subprotocol_auth` is true, send it as the `mandala.auth.`
+  subprotocol entry with every `token` taken out of the URL. A returned
+  `events_url` with no `token` is the normal case and connects exactly as one
+  that carries it does; if the URL's `token` and the field differ, the
+  field's credential is the one sent. Before this release the credential was
+  read out of the URL's `token`, so a URL without one connected with no
+  credential at all. A `webSocket` factory passed to `Session` without
+  `acceptsProtocols: true` keeps the URL as returned while that URL carries a
+  token, and is now called with `(url, protocols)` when it does not, since
+  there is no URL form to keep.
+
 ### Deprecated
 
 - **A socket credential in the URL's `token` query parameter, on the
@@ -47,21 +63,22 @@ are wording changes, and they are behaviour changes in the way that matters.
   presents its credential only as `?token=`, with the `401` a missing
   credential gets; the credential has to arrive as the `mandala.auth.`
   subprotocol entry, which a computer advertises with
-  `vnc.subprotocol_auth: true`. Since 0.33.0 this server's own event stream
-  already sends it that way wherever the computer advertises it, with the
-  default socket factory. What still sends `?token=`, and so stops working on
-  that date:
+  `vnc.subprotocol_auth: true`. This server's own event stream already sends
+  it that way wherever the computer advertises it, with the default socket
+  factory (since 0.33.0), taking it from `vnc.token` whether or not the URL
+  carries `?token=` (since this release). What still sends `?token=`, and so
+  stops working on that date:
   - **A `webSocket` factory passed to `Session` (`SessionConfig.webSocket`)
-    without `acceptsProtocols: true`.** It is called with the URL alone,
-    credential included, so a stream opened through it is refused from
-    2027-01-11. Accept `(url, protocols)`, offer both protocols, and mark the
-    factory `acceptsProtocols: true`; or leave the option unset to use the
-    default.
+    without `acceptsProtocols: true`.** While the URL the platform returns
+    carries `?token=`, it is called with that URL alone, credential included,
+    so a stream opened through it is refused from 2027-01-11. Accept
+    `(url, protocols)`, offer both protocols, and mark the factory
+    `acceptsProtocols: true`; or leave the option unset to use the default.
   - **A client of your own opening `events_url` (or any other socket URL a
     tool returns) as given.** Open it without `token` and offer `mandala.v1`
-    and `mandala.auth.<token>`, as the README describes.
+    and `mandala.auth.<token>`, with the credential from `vnc.token`, as the
+    README describes.
   - **0.32.0 or older.** Those versions always send `?token=`: upgrade.
-
   - **A computer that does not report `subprotocol_auth: true`.** For it the
     event stream opens the URL as given, because offering a subprotocol the
     computer does not advertise fails the handshake (asked again on every
