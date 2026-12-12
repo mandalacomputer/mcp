@@ -404,6 +404,13 @@ export const PARAMETERS: ReadonlyMap<string, readonly string[]> = new Map([
       // A click's repeat count and the post-action window context (OPL-5472).
       'body:count',
       'query:context',
+      // The screen after a batch, in its answer (OPL-7059).
+      'query:screenshot',
+      'query:settle_ms',
+      'query:w',
+      'query:scale',
+      'query:format',
+      'query:quality',
     ],
   ],
   [
@@ -698,6 +705,17 @@ export const UNIMPLEMENTED_PARAMETERS: ReadonlySet<string> = new Set([
   'POST computers/:id/input  body:button',
   // DECISION. `amount` is sent instead. Same value, two names.
   'POST computers/:id/input  body:scroll_amount',
+
+  // DECISION (OPL-7059). The screen after a batch, answered in the batch's own
+  // response. The platform takes these on a batch only, and this server sends
+  // no batches (OPL-5905, UNSENT_BODY_FORMS below): each input tool answers one
+  // action, and the screenshot tool is how a model looks after it.
+  'POST computers/:id/input  query:screenshot',
+  'POST computers/:id/input  query:settle_ms',
+  'POST computers/:id/input  query:w',
+  'POST computers/:id/input  query:scale',
+  'POST computers/:id/input  query:format',
+  'POST computers/:id/input  query:quality',
 
   // DECISION (OPL-6085). A history the caller keeps itself. The model calling
   // these tools holds its conversation in its own context, and the place to
