@@ -24,10 +24,14 @@ import { BASE, connect, fakeEvents } from './harness.js';
  * only when the platform said so on the read the URL came from, a socket
  * factory written before the second argument existed keeps the URL form, and
  * nothing this server prints carries the entry.
+ *
+ * And the credential comes from its field (`vnc.token`), not out of the URL
+ * (OPL-7286): a URL without `token` is the normal case, and the field wins.
  */
 
 const CREDENTIAL = 'SECRET-CONTROL';
 const EVENTS_URL = `wss://app.test/api/v1/computers/vm-1/events?token=${CREDENTIAL}`;
+const BARE_URL = 'wss://app.test/api/v1/computers/vm-1/events';
 
 type Opened = { url: string; protocols?: string[]; argc: number };
 
@@ -127,6 +131,59 @@ describe('the credential as a subprotocol entry', () => {
   });
 });
 
+describe('the credential from its field', () => {
+  const want = [EVENT_SUBPROTOCOL, authSubprotocol(CREDENTIAL)];
+
+  it('opens a URL with no token, which is the normal case', () => {
+    expect(
+      socketTarget(new URL(`${BARE_URL}?since=c1`), true, defaultEventSocket, CREDENTIAL),
+    ).toEqual({
+      url: `${BARE_URL}?since=c1`,
+      protocols: want,
+    });
+  });
+
+  it('gives the same result whether or not the URL carries the token', () => {
+    expect(socketTarget(new URL(EVENTS_URL), true, defaultEventSocket, CREDENTIAL)).toEqual(
+      socketTarget(new URL(BARE_URL), true, defaultEventSocket, CREDENTIAL),
+    );
+  });
+
+  it('sends the field when the URL carries a different token, and takes every token out', () => {
+    for (const q of ['token=stale', 'token=a&token=b', 'token=']) {
+      const how = socketTarget(
+        new URL(`${BARE_URL}?${q}&since=c1`),
+        true,
+        defaultEventSocket,
+        CREDENTIAL,
+      );
+      expect(how).toEqual({ url: `${BARE_URL}?since=c1`, protocols: want });
+    }
+  });
+
+  it('changes nothing without the flag', () => {
+    for (const url of [EVENTS_URL, BARE_URL]) {
+      expect(socketTarget(new URL(url), false, defaultEventSocket, CREDENTIAL)).toEqual({ url });
+    }
+  });
+
+  it('never hands an unmarked or opted-out factory the protocols, whatever the URL carries', () => {
+    const plain: EventSocketFactory = () => {
+      throw new Error('not called');
+    };
+    const optedOut: EventSocketFactory = Object.assign(
+      () => {
+        throw new Error('not called');
+      },
+      { acceptsProtocols: false },
+    );
+    for (const f of [plain, optedOut]) {
+      expect(socketTarget(new URL(EVENTS_URL), true, f, CREDENTIAL)).toEqual({ url: EVENTS_URL });
+      expect(socketTarget(new URL(BARE_URL), true, f, CREDENTIAL)).toEqual({ url: BARE_URL });
+    }
+  });
+});
+
 describe('the event stream and subprotocol_auth', () => {
   let restore: (() => void) | undefined;
   afterEach(() => {
@@ -196,6 +253,84 @@ describe('the event stream and subprotocol_auth', () => {
     }
   });
 
+  it('opens a URL with no token with the credential from vnc.token', async () => {
+    for (const url of [BARE_URL, `${BARE_URL}?token=stale`]) {
+      restore = platformWith(() => ({
+        events_url: url,
+        token: CREDENTIAL,
+        subprotocol_auth: true,
+      }));
+      const { ev, opened, factory } = recording(true);
+      const hub = new EventHub(new Api('com_test', BASE), factory);
+      try {
+        hub.open('vm-1');
+        await until('the first connection', () => ev.sockets.length === 1);
+        expect(opened[0]).toEqual({
+          url: BARE_URL,
+          protocols: ['mandala.v1', authSubprotocol(CREDENTIAL)],
+          argc: 2,
+        });
+      } finally {
+        hub.closeAll();
+        restore();
+        restore = undefined;
+      }
+    }
+  });
+
+  it('puts the same on the wire whether or not the URL carries the token', async () => {
+    const wire: Opened[] = [];
+    for (const url of [EVENTS_URL, BARE_URL]) {
+      restore = platformWith(() => ({
+        events_url: url,
+        token: CREDENTIAL,
+        subprotocol_auth: true,
+      }));
+      const { ev, opened, factory } = recording(true);
+      const hub = new EventHub(new Api('com_test', BASE), factory);
+      try {
+        hub.open('vm-1');
+        await until('the first connection', () => ev.sockets.length === 1);
+        wire.push(opened[0] as Opened);
+      } finally {
+        hub.closeAll();
+        restore();
+        restore = undefined;
+      }
+    }
+    expect(wire[0]).toEqual(wire[1]);
+  });
+
+  it('calls an unmarked factory with the URL alone even when it has no token', async () => {
+    restore = platformWith(() => ({
+      events_url: BARE_URL,
+      token: CREDENTIAL,
+      subprotocol_auth: true,
+    }));
+    const { ev, opened, factory } = recording(false);
+    const hub = new EventHub(new Api('com_test', BASE), factory);
+    try {
+      hub.open('vm-1');
+      await until('the first connection', () => ev.sockets.length === 1);
+      expect(opened[0]).toEqual({ url: BARE_URL, protocols: undefined, argc: 1 });
+    } finally {
+      hub.closeAll();
+    }
+  });
+
+  it('opens a URL with no token as given when the flag is absent', async () => {
+    restore = platformWith(() => ({ events_url: BARE_URL, token: CREDENTIAL }));
+    const { ev, opened, factory } = recording(true);
+    const hub = new EventHub(new Api('com_test', BASE), factory);
+    try {
+      hub.open('vm-1');
+      await until('the first connection', () => ev.sockets.length === 1);
+      expect(opened[0]).toEqual({ url: BARE_URL, protocols: undefined, argc: 1 });
+    } finally {
+      hub.closeAll();
+    }
+  });
+
   it('reads the flag again on every connection', async () => {
     // A computer that moves to a host without the subprotocol form must be
     // reached over the URL form on the next connection.
@@ -222,43 +357,50 @@ describe('the event stream and subprotocol_auth', () => {
     }
   });
 
-  it('prints neither the credential nor its subprotocol entry', async () => {
-    restore = platformWith(() => ({ events_url: EVENTS_URL, subprotocol_auth: true }));
-    const { ev, factory } = recording(true);
-    const written: string[] = [];
-    const spies = [
-      vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
-        written.push(String(chunk));
-        return true;
-      }),
-      ...(['log', 'error', 'warn', 'info', 'debug'] as const).map((m) =>
-        vi.spyOn(console, m).mockImplementation((...a: unknown[]) => {
-          written.push(a.map(String).join(' '));
+  it.each([EVENTS_URL, BARE_URL])(
+    'prints neither the credential nor its subprotocol entry (%#)',
+    async (eventsUrl) => {
+      restore = platformWith(() => ({
+        events_url: eventsUrl,
+        token: CREDENTIAL,
+        subprotocol_auth: true,
+      }));
+      const { ev, factory } = recording(true);
+      const written: string[] = [];
+      const spies = [
+        vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
+          written.push(String(chunk));
+          return true;
         }),
-      ),
-    ];
-    const { call, close } = await connect({ webSocket: factory });
-    try {
-      const first = await call('poll_events');
-      await until('the connection', () => ev.sockets.length === 1 && ev.sockets[0].greeted);
-      const second = await call('poll_events');
-      const entry = authSubprotocol(CREDENTIAL);
-      const encoded = entry.slice('mandala.auth.'.length);
-      for (const out of [
-        JSON.stringify(first),
-        JSON.stringify(second),
-        textOf(second),
-        ...written,
-      ]) {
-        expect(out).not.toContain(CREDENTIAL);
-        expect(out).not.toContain(entry);
-        expect(out).not.toContain(encoded);
+        ...(['log', 'error', 'warn', 'info', 'debug'] as const).map((m) =>
+          vi.spyOn(console, m).mockImplementation((...a: unknown[]) => {
+            written.push(a.map(String).join(' '));
+          }),
+        ),
+      ];
+      const { call, close } = await connect({ webSocket: factory });
+      try {
+        const first = await call('poll_events');
+        await until('the connection', () => ev.sockets.length === 1 && ev.sockets[0].greeted);
+        const second = await call('poll_events');
+        const entry = authSubprotocol(CREDENTIAL);
+        const encoded = entry.slice('mandala.auth.'.length);
+        for (const out of [
+          JSON.stringify(first),
+          JSON.stringify(second),
+          textOf(second),
+          ...written,
+        ]) {
+          expect(out).not.toContain(CREDENTIAL);
+          expect(out).not.toContain(entry);
+          expect(out).not.toContain(encoded);
+        }
+      } finally {
+        await close();
+        for (const s of spies) s.mockRestore();
       }
-    } finally {
-      await close();
-      for (const s of spies) s.mockRestore();
-    }
-  });
+    },
+  );
 });
 
 describe('the default socket', () => {

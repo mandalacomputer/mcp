@@ -39,7 +39,9 @@ export type SessionConfig = {
    * A factory is called with the URL alone, credential included, unless it
    * carries `acceptsProtocols: true`: then, on a computer that accepts it, it
    * is called with the URL without its credential and the subprotocols to
-   * offer, the credential among them. See EventSocketFactory.
+   * offer, the credential (from `vnc.token`) among them. An unmarked factory
+   * cannot connect to a URL the platform returns with no `token`. See
+   * EventSocketFactory.
    */
   webSocket?: EventSocketFactory;
   /**

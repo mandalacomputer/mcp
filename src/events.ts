@@ -67,7 +67,10 @@ export type EventSocket = {
  * A factory without the marker keeps the shape it was written against: one
  * argument, a URL that still carries its credential. It was written before
  * the second argument existed, and one that dropped it would open a socket
- * with no credential at all.
+ * with no credential at all. So an unmarked factory is never handed the
+ * protocols, and a URL the platform returns with no `token` reaches it with no
+ * credential: a factory has to be marked, and pass `protocols` to its socket,
+ * to connect to such a URL.
  */
 export type EventSocketFactory = ((url: string, protocols?: string[]) => EventSocket) & {
   acceptsProtocols?: boolean;
@@ -101,26 +104,35 @@ export function authSubprotocol(credential: string): string {
 export type SocketTarget = { url: string; protocols?: string[] };
 
 /**
- * The socket form for one connection (OPL-7236).
+ * The socket form for one connection (OPL-7236, OPL-7286).
  *
- * The new form only when all three hold: the computer said it accepts it
- * (`subprotocol_auth: true` on the same read the URL came from), the factory
- * can carry protocols, and the URL has a `token` to move. Anything else is
- * the URL as it is, which keeps working everywhere. Only `token` leaves the
- * URL; `since`, `watch` and whatever else the URL carries stay on it.
+ * `credential` is the socket's credential from the field that carries it
+ * (`vnc.token`), read off the same answer as the URL. The URL is not promised
+ * to carry it, so a URL with no `token` is the normal case, and the field wins
+ * over a `token` the URL does carry: the platform reads a URL's `token` before
+ * the entry, so every `token` leaves the URL for the field's to be the one
+ * used. Without a field the URL's `token` is read, as before.
+ *
+ * The subprotocol form needs the computer to accept it (`subprotocol_auth:
+ * true` on the same read the URL came from), a credential, and a factory
+ * marked `acceptsProtocols`; that factory gets the URL without `token` and the
+ * protocols. Anything else is the URL as it is, which is all an unmarked
+ * factory was written to take. Only `token` leaves the URL; `since`, `watch`
+ * and whatever else the URL carries stay on it.
  */
 export function socketTarget(
   target: URL,
   subprotocolAuth: boolean,
   factory: EventSocketFactory,
+  credential?: string,
 ): SocketTarget {
-  const credential = target.searchParams.get('token');
-  if (!subprotocolAuth || factory.acceptsProtocols !== true || !credential) {
+  const chosen = credential || target.searchParams.get('token');
+  if (!subprotocolAuth || !chosen || factory.acceptsProtocols !== true) {
     return { url: target.toString() };
   }
   const stripped = new URL(target.toString());
   stripped.searchParams.delete('token');
-  return { url: stripped.toString(), protocols: [EVENT_SUBPROTOCOL, authSubprotocol(credential)] };
+  return { url: stripped.toString(), protocols: [EVENT_SUBPROTOCOL, authSubprotocol(chosen)] };
 }
 
 /**
@@ -1284,8 +1296,9 @@ export class Subscription {
     while (!this.#abort.signal.aborted) {
       let url: string;
       let subprotocolAuth: boolean;
+      let credential: string | undefined;
       try {
-        ({ url, subprotocolAuth } = await this.#url());
+        ({ url, subprotocolAuth, credential } = await this.#url());
       } catch (err) {
         if (err instanceof SettledError) {
           this.#state = { status: 'stopped', reason: err.message };
@@ -1310,7 +1323,7 @@ export class Subscription {
       // fires. It would sit open and buffering into an object nobody can read,
       // for as long as the process lives.
       if (this.#abort.signal.aborted) return;
-      const reached = await this.#connection(url, subprotocolAuth);
+      const reached = await this.#connection(url, subprotocolAuth, credential);
       if (this.#abort.signal.aborted) return;
       // A reconnection THIS side asked for, to put a new watch set on the URL.
       // ASKED FIRST, before anything reads `reached`, because a connection this
@@ -1405,7 +1418,7 @@ export class Subscription {
    * offer the subprotocol form must go back to the URL form on the next
    * connection, not carry a stale answer across.
    */
-  async #url(): Promise<{ url: string; subprotocolAuth: boolean }> {
+  async #url(): Promise<{ url: string; subprotocolAuth: boolean; credential?: string }> {
     let c: Computer;
     try {
       // Bound to this subscription's own signal. Without it a `closeAll()` on
@@ -1513,7 +1526,10 @@ export class Subscription {
             'than a passing condition — screenshot and list_windows still work.',
         );
       }
-      return { url, subprotocolAuth: vnc?.subprotocol_auth === true };
+      // The credential from its own field rather than out of the URL, which is
+      // not promised to keep carrying it.
+      const credential = typeof vnc?.token === 'string' && vnc.token ? vnc.token : undefined;
+      return { url, subprotocolAuth: vnc?.subprotocol_auth === true, credential };
     }
     if (!vnc) {
       // The answer alone cannot say why it is missing. A host that did not
@@ -1547,7 +1563,7 @@ export class Subscription {
    * Resolves `true` when the opening frame landed, which is what the caller
    * uses to tell a stream that keeps dropping from one that never started.
    */
-  #connection(url: string, subprotocolAuth = false): Promise<boolean> {
+  #connection(url: string, subprotocolAuth = false, credential?: string): Promise<boolean> {
     // The same check as the one in `#loop`, kept here as well because this is
     // the method that would leak the socket, and a second caller must not be
     // able to reintroduce the leak by forgetting.
@@ -1601,7 +1617,7 @@ export class Subscription {
         // The credential moves to a subprotocol entry only here, after every
         // parameter this client adds is on the URL. The entry is a credential
         // like the URL it came from: neither is logged or put in a reason.
-        const how = socketTarget(target, subprotocolAuth, this.#socketFor);
+        const how = socketTarget(target, subprotocolAuth, this.#socketFor, credential);
         socket = how.protocols ? this.#socketFor(how.url, how.protocols) : this.#socketFor(how.url);
       } catch {
         return resolve(false);
