@@ -355,13 +355,28 @@ export const EXERCISE: Record<string, Record<string, unknown>[]> = {
   click: [
     { x: 10, y: 20 },
     { x: 10, y: 20, count: 4, context: true },
+    // The screen after the action (OPL-7285): every option, sent as a batch of
+    // one, and the click's `button` with it.
+    {
+      x: 10,
+      y: 20,
+      screenshot: true,
+      settle_ms: 300,
+      screenshot_scale: 0.5,
+      screenshot_format: 'jpeg',
+      screenshot_quality: 60,
+    },
+    { x: 10, y: 20, screenshot: true, screenshot_width: 800 },
   ],
-  type_text: [{ text: 'hi' }],
+  type_text: [{ text: 'hi' }, { text: 'hi', screenshot: true }],
   // Both spellings, so the held key the paste sends is exercised (OPL-5323).
   paste_text: [{ text: 'hi' }, { text: 'hi', shortcut: 'ctrl+shift+v' }],
   press_key: [{ keys: ['ctrl', 'c'] }],
-  scroll: [{ direction: 'down' }],
-  drag: [{ to_x: 5, to_y: 6, from_x: 1, from_y: 2, modifiers: ['shift'] }],
+  scroll: [{ direction: 'down' }, { direction: 'down', x: 5, y: 6, screenshot: true }],
+  drag: [
+    { to_x: 5, to_y: 6, from_x: 1, from_y: 2, modifiers: ['shift'] },
+    { to_x: 5, to_y: 6, from_x: 1, from_y: 2, screenshot: true },
+  ],
   move_mouse: [{ x: 3, y: 4 }],
   mouse_button: [{ state: 'down', x: 1, y: 1 }],
   cursor_position: [{}],

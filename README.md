@@ -198,6 +198,27 @@ interactive element visible in it — what it is, what it says (and its
 accessible name when that is something else), and the point to click. Firefox, the default browser, has no `page`; then `page_not_read` gives
 the platform's reason beside the windows.
 
+`click`, `type_text`, `press_key`, `scroll`, `drag` and `move_mouse` also take
+`screenshot: true`, which acts and looks in one call: the answer carries a
+fresh picture of the screen taken about 0.7 s after the action, as image
+content with the same capture name, size and mapping note the `screenshot`
+tool gives. `settle_ms` (0 to 5000, default 700) changes the wait, and
+`screenshot_width`, `screenshot_scale`, `screenshot_format` and
+`screenshot_quality` shape the picture as `screenshot`'s `width`, `scale`,
+`format` and `quality` do, with the same limits. The platform answers with a
+picture only for a batch, which speaks the OpenAI action vocabulary, so the
+action goes as a batch of one and a combination that vocabulary has no word
+for is refused before anything is sent: a click or a scroll needs its `x` and
+`y`, a drag its `from_x` and `from_y`, a click is single or a left double, and
+`press_key` takes no `hold_seconds`. It costs what the action and a screenshot
+cost apart. When the picture cannot be taken the action still happened, and
+the answer says why in place of the picture; when the action itself fails part
+way, the answer is the failure as before, with the picture of the screen as it
+stopped when the platform sends one. A macOS computer answers the full-size PNG
+only, and refuses a shaped picture before anything runs. `paste_text`,
+`mouse_button` and `wait` have no spelling in a batch, so they do not take it:
+take a `screenshot` after them.
+
 **Inside the guest** — `exec`, `exec_poll`, `exec_kill`, `get_execution`,
 `read_execution_output`, `open_url`,
 `list_windows`, `window_action`, `read_clipboard`, `write_clipboard`,
@@ -261,10 +282,12 @@ are not tools for the same reason, and the audit log's export is not one
 because it is a file for a person. Every other API operation has a tool, the
 switch for guest identity tokens included (`get_guest_token_setting`,
 `set_guest_token_setting`); the token itself is fetched from inside a
-computer, never by a tool. One body form is left out as
-well: the input route's batch, and with it the batch `wait_for` check, which
-exists only inside one. The input tools take one action per call, so a model
-sees each answer before it chooses the next.
+computer, never by a tool. One body form is used only in part: the input
+route's batch. An input tool asked for the screen after its action (below)
+sends that action as a batch of one, because a batch is what the platform
+answers with a picture; no tool sends a batch of several, or the batch
+`wait_for` check, which exists only inside one. The input tools take one
+action per call, so a model sees each answer before it chooses the next.
 
 **A key that expires has no desktop or event stream.** The platform withholds a
 computer's desktop credentials from such a key, so `get_desktop_url`,
@@ -2074,6 +2097,7 @@ several names. Where a client has no way to do it, the cell says so with —.
 | Wait until the computer is ready | `waitForGuest()`, `waitForDesktop()` | `wait_for_guest()`, `wait_for_desktop()` | `wait_for_computer` with `until: "guest"`, which on Linux also waits for the desktop session | `computers wait --until guest` or `--until desktop` | — |
 | A screenshot, fresh or cached | `screenshot(width, { fresh, capture })`: cached unless `fresh: true` | `screenshot(fresh=…, capture=…)`: cached unless `fresh=True` | `screenshot`: **fresh by default** unless `capture` is given; `fresh: false` for the cache | `computers screenshot --fresh` | — |
 | The windows after an input action | `{ context: true }` on an input method, e.g. `click(x, y, [], { context: true })` | `context=True` on an input method, e.g. `click(x, y, context=True)` | `context: true` on an input tool | — | — |
+| The screen after an input action | `inputBatch(actions, { screenshot: true })`, or an object with `settleMs`, `width`, `scale`, `format`, `quality` | `input_batch(actions, screenshot=True)`, or a mapping with `settle_ms`, `width`, `scale`, `format`, `quality` | `screenshot: true` on `click`, `type_text`, `press_key`, `scroll`, `drag` or `move_mouse`, with `settle_ms` and `screenshot_width`, `screenshot_scale`, `screenshot_format`, `screenshot_quality` | — | — |
 
 ## Security
 

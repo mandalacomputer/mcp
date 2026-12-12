@@ -14,6 +14,27 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Added
+
+- `click`, `type_text`, `press_key`, `scroll`, `drag` and `move_mouse` take
+  `screenshot: true` (OPL-7285): act and look in one call. The answer carries
+  a fresh picture of the screen taken about 0.7 s after the action, as image
+  content with the capture name, size and mapping note `screenshot` gives.
+  `settle_ms` (0 to 5000, default 700) changes the wait, and
+  `screenshot_width`, `screenshot_scale`, `screenshot_format` and
+  `screenshot_quality` shape the picture with `screenshot`'s own limits and
+  refusals. The action is sent as a batch of one in the OpenAI action
+  vocabulary, the only form the platform answers with a picture, so a
+  combination that vocabulary cannot spell is refused before anything is sent:
+  a click or a scroll needs `x` and `y`, a drag `from_x` and `from_y`, a click
+  is single or a left double, and `press_key` takes no `hold_seconds`. A
+  picture that cannot be taken (or read, or is over the inline image limit) is
+  reported in its place beside an action that still happened; an action that
+  fails part way is reported as before, with the picture of the screen as it
+  stopped when the platform sends one. The options without `screenshot: true`
+  are refused. Without them, nothing a tool sends or answers changes.
+  `paste_text`, `mouse_button`, `wait` and `cursor_position` do not take it.
+
 ### Deprecated
 
 - **A socket credential in the URL's `token` query parameter, on the

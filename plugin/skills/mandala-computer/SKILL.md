@@ -326,7 +326,9 @@ or for one or two actions. The rules there:
 
 - A screenshot is how you find out what the screen looks like, and the only
   way to know a click landed. Screenshot after anything you expect to change
-  the screen. Coordinates are the pixels of the full-size frame; if you asked
+  the screen — or pass `screenshot: true` to the click, key, scroll, drag or
+  type itself to act and look in one call (the picture is taken about 0.7 s
+  after the action; `settle_ms` changes that). Coordinates are the pixels of the full-size frame; if you asked
   for a scaled `width` to save context, point on a full-size one.
 - Each screenshot names its `capture` and gives the capture size, which can
   differ from the computer's recorded `resolution`; measure against the
