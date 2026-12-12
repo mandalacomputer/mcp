@@ -14,6 +14,36 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Deprecated
+
+- **A socket credential in the URL's `token` query parameter, on the
+  platform: deprecated as of 2026-12-12, refused from 2027-01-11.** From that
+  date the platform refuses a desktop, terminal or event-stream socket that
+  presents its credential only as `?token=`, with the `401` a missing
+  credential gets; the credential has to arrive as the `mandala.auth.`
+  subprotocol entry, which a computer advertises with
+  `vnc.subprotocol_auth: true`. Since 0.33.0 this server's own event stream
+  already sends it that way wherever the computer advertises it, with the
+  default socket factory. What still sends `?token=`, and so stops working on
+  that date:
+  - **A `webSocket` factory passed to `Session` (`SessionConfig.webSocket`)
+    without `acceptsProtocols: true`.** It is called with the URL alone,
+    credential included, so a stream opened through it is refused from
+    2027-01-11. Accept `(url, protocols)`, offer both protocols, and mark the
+    factory `acceptsProtocols: true`; or leave the option unset to use the
+    default.
+  - **A client of your own opening `events_url` (or any other socket URL a
+    tool returns) as given.** Open it without `token` and offer `mandala.v1`
+    and `mandala.auth.<token>`, as the README describes.
+  - **0.32.0 or older.** Those versions always send `?token=`: upgrade.
+
+  - **A computer that does not report `subprotocol_auth: true`.** For it the
+    event stream opens the URL as given, because offering a subprotocol the
+    computer does not advertise fails the handshake (asked again on every
+    reconnect); from 2027-01-11 that is refused too. Upgrading does not change
+    this path. Check before that date that the computers you use report it,
+    and contact support about any that do not.
+
 ## [0.33.0] - 2026-12-12
 
 ### Changed
