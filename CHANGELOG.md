@@ -35,6 +35,21 @@ are wording changes, and they are behaviour changes in the way that matters.
 - `get_operation` and `wait_for_operation` name `restore_failed` among the
   failure codes, and say a restore the platform accepted early stays running
   until it finishes.
+- The event stream behind `poll_events`, `wait_for_event` and
+  `wait_for_file_change` keeps its credential out of the socket URL when the
+  computer offers it (OPL-7236). When a computer's `vnc` object reports
+  `subprotocol_auth: true`, the socket is opened without the `token` query
+  parameter and offers two subprotocols instead: `mandala.v1` and
+  `mandala.auth.` followed by the token as base64url without padding. Every
+  other parameter (`since`, `watch`) stays on the URL. The flag is re-read on
+  every connection, alongside the URL. Without it the socket is opened exactly
+  as before, with the token in the URL and no subprotocols, which is what a
+  platform or host that does not offer the new form still needs.
+- A socket factory passed as `webSocket` (an embedding option) is called as
+  before, with one argument: a URL that carries its credential. A factory that
+  sets `acceptsProtocols: true` on itself opts in to the new form and is
+  called with the URL without its credential and the subprotocols to offer.
+  The default factory opts in.
 
 ### Fixed
 

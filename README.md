@@ -1389,6 +1389,12 @@ do not grant permission to replay a partly completed run.
 For desktop events, use the exact returned `events_url`, including its desktop
 capability, in a WebSocket client. A REST Bearer key alone is not sufficient;
 the HTTP events response provides JSON guidance rather than another login flow.
+When the computer's `vnc` object also reports `subprotocol_auth: true`, the
+capability can leave the URL instead: open `events_url` without its `token`
+parameter and offer the subprotocols `mandala.v1` and `mandala.auth.<token>`,
+the token encoded as base64url without padding. The token in the URL still
+works and is deprecated. This server's own event stream uses the subprotocol
+form whenever the computer offers it.
 
 **Desktop links are credentials.** `get_desktop_url` returns the watch-only URL
 by default — the platform drops input on that socket, so it is safe to hand to

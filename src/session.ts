@@ -35,6 +35,11 @@ export type SessionConfig = {
    * A seam rather than a knob: the platform's event socket is the one part of
    * this server that is not `fetch`, so it is the one part a test cannot stand
    * in for by replacing the global.
+   *
+   * A factory is called with the URL alone, credential included, unless it
+   * carries `acceptsProtocols: true`: then, on a computer that accepts it, it
+   * is called with the URL without its credential and the subprotocols to
+   * offer, the credential among them. See EventSocketFactory.
    */
   webSocket?: EventSocketFactory;
   /**

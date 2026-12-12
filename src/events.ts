@@ -53,7 +53,75 @@ export type EventSocket = {
   close(): void;
 };
 
-export type EventSocketFactory = (url: string) => EventSocket;
+/**
+ * How the event stream opens a socket.
+ *
+ * `protocols` is passed only to a factory that says it honours them, by
+ * carrying `acceptsProtocols: true` (undici's default below does). A computer
+ * whose connect surface reports `subprotocol_auth: true` takes its credential
+ * as a `Sec-WebSocket-Protocol` entry instead of in the URL (OPL-7236), and
+ * such a factory is then handed the URL WITHOUT its `token` and the two
+ * entries to offer: the stream's own `mandala.v1` and the credential. Both must
+ * be offered or the platform refuses the connection.
+ *
+ * A factory without the marker keeps the shape it was written against: one
+ * argument, a URL that still carries its credential. It was written before
+ * the second argument existed, and one that dropped it would open a socket
+ * with no credential at all.
+ */
+export type EventSocketFactory = ((url: string, protocols?: string[]) => EventSocket) & {
+  acceptsProtocols?: boolean;
+};
+
+/** The subprotocol the event stream speaks, and the one the platform answers with. */
+export const EVENT_SUBPROTOCOL = 'mandala.v1';
+
+/** The prefix of the subprotocol entry that carries a socket's credential. */
+export const AUTH_SUBPROTOCOL_PREFIX = 'mandala.auth.';
+
+/**
+ * A credential as a subprotocol entry: base64url without padding (RFC 4648
+ * section 5), which is every character a `Sec-WebSocket-Protocol` token allows
+ * and none it does not, whatever the credential itself contains.
+ *
+ * The result is a credential. Nothing may print it.
+ */
+export function authSubprotocol(credential: string): string {
+  return AUTH_SUBPROTOCOL_PREFIX + Buffer.from(credential, 'utf8').toString('base64url');
+}
+
+/**
+ * Where to connect and how to present the credential.
+ *
+ * `protocols` is set only when the credential moved out of the URL and into a
+ * subprotocol entry. Absent, `url` is exactly what the platform returned plus
+ * this client's own parameters, and the socket offers no subprotocols — the
+ * form every platform accepts.
+ */
+export type SocketTarget = { url: string; protocols?: string[] };
+
+/**
+ * The socket form for one connection (OPL-7236).
+ *
+ * The new form only when all three hold: the computer said it accepts it
+ * (`subprotocol_auth: true` on the same read the URL came from), the factory
+ * can carry protocols, and the URL has a `token` to move. Anything else is
+ * the URL as it is, which keeps working everywhere. Only `token` leaves the
+ * URL; `since`, `watch` and whatever else the URL carries stay on it.
+ */
+export function socketTarget(
+  target: URL,
+  subprotocolAuth: boolean,
+  factory: EventSocketFactory,
+): SocketTarget {
+  const credential = target.searchParams.get('token');
+  if (!subprotocolAuth || factory.acceptsProtocols !== true || !credential) {
+    return { url: target.toString() };
+  }
+  const stripped = new URL(target.toString());
+  stripped.searchParams.delete('token');
+  return { url: stripped.toString(), protocols: [EVENT_SUBPROTOCOL, authSubprotocol(credential)] };
+}
 
 /**
  * undici's `WebSocket`, not Node's global one.
@@ -65,8 +133,13 @@ export type EventSocketFactory = (url: string) => EventSocket;
  * worse failure than not shipping them, because it only appears at the moment
  * somebody waits for something.
  */
-export const defaultEventSocket: EventSocketFactory = (url) =>
-  new UndiciWebSocket(url) as unknown as EventSocket;
+export const defaultEventSocket: EventSocketFactory = Object.assign(
+  (url: string, protocols?: string[]) =>
+    (protocols
+      ? new UndiciWebSocket(url, protocols)
+      : new UndiciWebSocket(url)) as unknown as EventSocket,
+  { acceptsProtocols: true },
+);
 
 /**
  * One frame off the stream, as the platform wrote it.
@@ -1210,8 +1283,9 @@ export class Subscription {
     let refusedRunning = 0;
     while (!this.#abort.signal.aborted) {
       let url: string;
+      let subprotocolAuth: boolean;
       try {
-        url = await this.#url();
+        ({ url, subprotocolAuth } = await this.#url());
       } catch (err) {
         if (err instanceof SettledError) {
           this.#state = { status: 'stopped', reason: err.message };
@@ -1236,7 +1310,7 @@ export class Subscription {
       // fires. It would sit open and buffering into an object nobody can read,
       // for as long as the process lives.
       if (this.#abort.signal.aborted) return;
-      const reached = await this.#connection(url);
+      const reached = await this.#connection(url, subprotocolAuth);
       if (this.#abort.signal.aborted) return;
       // A reconnection THIS side asked for, to put a new watch set on the URL.
       // ASKED FIRST, before anything reads `reached`, because a connection this
@@ -1325,8 +1399,13 @@ export class Subscription {
    * computer or 128 per account on one server, and this read cannot answer it:
    * the computer is `running`. `#loop` counts those instead — see
    * RUNNING_REFUSALS_TO_SETTLE.
+   *
+   * `subprotocolAuth` comes off the same read as the URL, because it is a fact
+   * about the host that served it: a computer moved to a host that does not
+   * offer the subprotocol form must go back to the URL form on the next
+   * connection, not carry a stale answer across.
    */
-  async #url(): Promise<string> {
+  async #url(): Promise<{ url: string; subprotocolAuth: boolean }> {
     let c: Computer;
     try {
       // Bound to this subscription's own signal. Without it a `closeAll()` on
@@ -1434,7 +1513,7 @@ export class Subscription {
             'than a passing condition — screenshot and list_windows still work.',
         );
       }
-      return url;
+      return { url, subprotocolAuth: vnc?.subprotocol_auth === true };
     }
     if (!vnc) {
       // The answer alone cannot say why it is missing. A host that did not
@@ -1468,7 +1547,7 @@ export class Subscription {
    * Resolves `true` when the opening frame landed, which is what the caller
    * uses to tell a stream that keeps dropping from one that never started.
    */
-  #connection(url: string): Promise<boolean> {
+  #connection(url: string, subprotocolAuth = false): Promise<boolean> {
     // The same check as the one in `#loop`, kept here as well because this is
     // the method that would leak the socket, and a second caller must not be
     // able to reintroduce the leak by forgetting.
@@ -1519,7 +1598,11 @@ export class Subscription {
           (w) => !this.#watchRefused.has(w) && (!included || included.has(w)),
         );
         for (const w of this.#sent) target.searchParams.append('watch', w);
-        socket = this.#socketFor(target.toString());
+        // The credential moves to a subprotocol entry only here, after every
+        // parameter this client adds is on the URL. The entry is a credential
+        // like the URL it came from: neither is logged or put in a reason.
+        const how = socketTarget(target, subprotocolAuth, this.#socketFor);
+        socket = how.protocols ? this.#socketFor(how.url, how.protocols) : this.#socketFor(how.url);
       } catch {
         return resolve(false);
       }
