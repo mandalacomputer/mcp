@@ -14,6 +14,7 @@ import {
   RangeNotSatisfiableError,
   RedirectError,
   RejectedLocallyError,
+  UnreadableBodyError,
 } from './errors.js';
 import * as P from './paths.js';
 import {
@@ -728,10 +729,12 @@ export class Api {
       return JSON.parse(text) as T;
     } catch {
       // Never the text for the secret store: see #error.
-      throw new MandalaError(
+      const hidden = `expected JSON from ${method} ${path}, got a body that is not JSON (not shown)`;
+      throw new UnreadableBodyError(
         this.#secretRoute(path) !== undefined
-          ? `expected JSON from ${method} ${path}, got a body that is not JSON (not shown)`
+          ? hidden
           : `expected JSON from ${method} ${path}, got: ${text.slice(0, 200)}`,
+        hidden,
       );
     }
   }

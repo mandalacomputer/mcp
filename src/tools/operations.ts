@@ -20,6 +20,7 @@ import {
   refused,
   said,
   unavailableAdvice,
+  withoutBodyText,
 } from '../format.js';
 import * as P from '../paths.js';
 import { type Heartbeat, heartbeat, POLL_MS, pollDelay, sleep } from '../poll.js';
@@ -349,11 +350,18 @@ export const registerOperations: Registrar = (server, session) => {
         const untilDeadline = AbortSignal.timeout(timeout_s * 1000);
         const beat = heartbeat(extra, server.server);
         try {
-          const end = await pollOperation(session.api, operation_id, {
-            untilDeadline,
-            signal: extra.signal,
-            beat,
-          });
+          let end: OperationEnd;
+          try {
+            end = await pollOperation(session.api, operation_id, {
+              untilDeadline,
+              signal: extra.signal,
+              beat,
+            });
+          } catch (err) {
+            // Answered by `guarded` as before, without any body text the
+            // failed read carried.
+            throw withoutBodyText(err);
+          }
           switch (end.kind) {
             case 'succeeded':
               return said(`${line(end.op)}.\n\n${NOT_BOOTED}`, end.op);

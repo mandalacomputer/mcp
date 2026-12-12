@@ -610,3 +610,70 @@ describe('a wait riding out a failed read of its operation (OPL-6761)', () => {
     expect(text(result)).toContain('HTTP 500');
   }, 20_000);
 });
+
+describe('a failed read of the operation never repeats the body it carried (OPL-6761)', () => {
+  const CANARY = 'canary-from-the-body-6761';
+  const bodies = {
+    'an HTML 500': () =>
+      new Response(`<html><body><h1>Internal error</h1><p>${CANARY}</p></body></html>`, {
+        status: 500,
+        headers: { 'Content-Type': 'text/html', 'X-Request-Id': 'req-html-6761' },
+      }),
+    'a plain-text 422': () =>
+      new Response(`unprocessable: ${CANARY}`, {
+        status: 422,
+        headers: { 'Content-Type': 'text/plain', 'X-Request-Id': 'req-text-6761' },
+      }),
+    'a 200 that is not JSON': () =>
+      new Response(`not json at all ${CANARY}`, {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+  } as const;
+
+  async function watched(name: string, args: Record<string, unknown>) {
+    const connection = await open();
+    const logs = vi.spyOn(connection.server.server, 'sendLoggingMessage');
+    const beats: string[] = [];
+    const result = (await connection.client.callTool({ name, arguments: args }, undefined, {
+      onprogress: (p) => beats.push(String(p.message ?? '')),
+      timeout: 60_000,
+    })) as CallToolResult;
+    const logged = logs.mock.calls.map(([m]) => String((m as { data: unknown }).data));
+    return { result, out: [...beats, ...logged, text(result)] };
+  }
+
+  for (const [what, body] of Object.entries(bodies)) {
+    it(`wait_for_operation, given ${what}`, async () => {
+      answer(operationRead, body);
+      const { result, out } = await watched('wait_for_operation', {
+        operation_id: OP_ID,
+        timeout_s: 2,
+      });
+      expect(result.isError).toBe(true);
+      for (const line of out) expect(line).not.toContain(CANARY);
+      if (what !== 'a 200 that is not JSON') expect(text(result)).toMatch(/HTTP (500|422)/);
+      else expect(text(result)).toContain('not shown');
+    }, 15_000);
+
+    it(`restore_snapshot, given ${what}`, async () => {
+      answer(
+        (m, p) => m === 'POST' && p === '/snapshots/snap-1/restore',
+        new Response(JSON.stringify({ ok: true, operation_id: OP_ID }), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json', 'Preference-Applied': 'respond-async' },
+        }),
+      );
+      answer(operationRead, body);
+      const { result, out } = await watched('restore_snapshot', {
+        snapshot_id: 'snap-1',
+        confirm: true,
+        timeout_s: 5,
+      });
+      expect(result.isError).toBe(true);
+      for (const line of out) expect(line).not.toContain(CANARY);
+      expect(text(result)).toMatch(/STILL RUNNING|UNCONFIRMED/);
+      expect(text(result)).toContain(OP_ID);
+    }, 20_000);
+  }
+});

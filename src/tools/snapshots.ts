@@ -13,6 +13,7 @@ import {
   refused,
   said,
   unwrapComputer,
+  withoutBodyText,
   withoutCredentials,
 } from '../format.js';
 import * as P from '../paths.js';
@@ -758,11 +759,12 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
               describe: (o) => `Restoring ${snapshot_id} — operation ${op} is ${o.state}.`,
             });
           } catch (err) {
-            // The shared formatter, not `err.message`: it keeps the status and
-            // request metadata, and never repeats a raw body it cannot read.
+            // The shared formatter, not `err.message`, over the error with any
+            // body text it carried taken out: it keeps the status and request
+            // metadata, and never repeats a body it cannot read.
             // The step it advises on is the read of the operation, which is
             // why the platform's reason advice is left out.
-            const result = failed(err, false);
+            const result = failed(withoutBodyText(err), false);
             const [first, ...rest] = result.content;
             const note =
               `THE RESTORE'S OUTCOME IS UNCONFIRMED — reading its operation ${op} failed, not the ` +

@@ -39,9 +39,11 @@ are wording changes, and they are behaviour changes in the way that matters.
 ### Fixed
 
 - `wait_for_operation`, and the wait in `restore_snapshot`, no longer repeat
-  part of an error body this server cannot read in their progress messages,
-  log lines or deadline answer while riding out a failed read of the
-  operation. They now say the status and request id instead.
+  any part of a response body in their progress messages, log lines or
+  answers when a read of the operation fails: not an unrecognised JSON error,
+  an HTML page, a plain-text body, or a success answer that was not JSON. They
+  give the status and request id instead, and keep the platform's sentence
+  only when it came as the message of a JSON error.
 
 ## [0.32.0] - 2026-12-11
 
