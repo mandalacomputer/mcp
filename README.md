@@ -1423,11 +1423,11 @@ socket that presents its credential only as `?token=` is refused with the
 `401` a missing credential gets. This server's own event stream uses the
 subprotocol form whenever the computer offers it, with the credential from
 `vnc.token`, so it works the same whether or not the URL carries `?token=`. A
-`webSocket` factory you give `Session` gets that form when it is marked
-`acceptsProtocols: true`; one that is not keeps the URL form while the URL
-carries a token, and is called with the protocols when it does not. A
-computer that does not offer it is connected with the URL form, which is
-refused from that date as well.
+`webSocket` factory you give `Session` gets that form only when it is marked
+`acceptsProtocols: true`; one that is not is called with the URL alone, as
+returned, so it keeps the URL form while the URL carries a token and cannot
+connect to one that does not. A computer that does not offer it is connected
+with the URL form, which is refused from that date as well.
 
 **Desktop links are credentials.** `get_desktop_url` returns the watch-only URL
 by default — the platform drops input on that socket, so it is safe to hand to

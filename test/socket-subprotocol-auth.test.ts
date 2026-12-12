@@ -167,15 +167,20 @@ describe('the credential from its field', () => {
     }
   });
 
-  it('keeps an unmarked factory on a URL that carries a token, and gives it the protocols on one that does not', () => {
+  it('never hands an unmarked or opted-out factory the protocols, whatever the URL carries', () => {
     const plain: EventSocketFactory = () => {
       throw new Error('not called');
     };
-    expect(socketTarget(new URL(EVENTS_URL), true, plain, CREDENTIAL)).toEqual({ url: EVENTS_URL });
-    expect(socketTarget(new URL(BARE_URL), true, plain, CREDENTIAL)).toEqual({
-      url: BARE_URL,
-      protocols: want,
-    });
+    const optedOut: EventSocketFactory = Object.assign(
+      () => {
+        throw new Error('not called');
+      },
+      { acceptsProtocols: false },
+    );
+    for (const f of [plain, optedOut]) {
+      expect(socketTarget(new URL(EVENTS_URL), true, f, CREDENTIAL)).toEqual({ url: EVENTS_URL });
+      expect(socketTarget(new URL(BARE_URL), true, f, CREDENTIAL)).toEqual({ url: BARE_URL });
+    }
   });
 });
 
@@ -296,7 +301,7 @@ describe('the event stream and subprotocol_auth', () => {
     expect(wire[0]).toEqual(wire[1]);
   });
 
-  it('gives an unmarked factory the protocols when the URL has no token to keep', async () => {
+  it('calls an unmarked factory with the URL alone even when it has no token', async () => {
     restore = platformWith(() => ({
       events_url: BARE_URL,
       token: CREDENTIAL,
@@ -307,11 +312,7 @@ describe('the event stream and subprotocol_auth', () => {
     try {
       hub.open('vm-1');
       await until('the first connection', () => ev.sockets.length === 1);
-      expect(opened[0]).toEqual({
-        url: BARE_URL,
-        protocols: ['mandala.v1', authSubprotocol(CREDENTIAL)],
-        argc: 2,
-      });
+      expect(opened[0]).toEqual({ url: BARE_URL, protocols: undefined, argc: 1 });
     } finally {
       hub.closeAll();
     }

@@ -67,9 +67,10 @@ export type EventSocket = {
  * A factory without the marker keeps the shape it was written against: one
  * argument, a URL that still carries its credential. It was written before
  * the second argument existed, and one that dropped it would open a socket
- * with no credential at all. The exception is a URL the platform returned
- * with no `token`: there is no URL form to keep, so even an unmarked factory
- * is called with the protocols, the only place the credential then is.
+ * with no credential at all. So an unmarked factory is never handed the
+ * protocols, and a URL the platform returns with no `token` reaches it with no
+ * credential: a factory has to be marked, and pass `protocols` to its socket,
+ * to connect to such a URL.
  */
 export type EventSocketFactory = ((url: string, protocols?: string[]) => EventSocket) & {
   acceptsProtocols?: boolean;
@@ -113,12 +114,11 @@ export type SocketTarget = { url: string; protocols?: string[] };
  * used. Without a field the URL's `token` is read, as before.
  *
  * The subprotocol form needs the computer to accept it (`subprotocol_auth:
- * true` on the same read the URL came from) and a credential. Then a factory
- * marked `acceptsProtocols` gets the URL without `token` and the protocols.
- * An unmarked factory keeps the URL it was written for while that URL still
- * carries a `token`; a URL with none has no URL form left, so it goes over with
- * the protocols. Anything else is the URL as it is. Only `token` leaves the
- * URL; `since`, `watch` and whatever else the URL carries stay on it.
+ * true` on the same read the URL came from), a credential, and a factory
+ * marked `acceptsProtocols`; that factory gets the URL without `token` and the
+ * protocols. Anything else is the URL as it is, which is all an unmarked
+ * factory was written to take. Only `token` leaves the URL; `since`, `watch`
+ * and whatever else the URL carries stay on it.
  */
 export function socketTarget(
   target: URL,
@@ -126,9 +126,8 @@ export function socketTarget(
   factory: EventSocketFactory,
   credential?: string,
 ): SocketTarget {
-  const inUrl = target.searchParams.has('token');
   const chosen = credential || target.searchParams.get('token');
-  if (!subprotocolAuth || !chosen || (factory.acceptsProtocols !== true && inUrl)) {
+  if (!subprotocolAuth || !chosen || factory.acceptsProtocols !== true) {
     return { url: target.toString() };
   }
   const stripped = new URL(target.toString());
