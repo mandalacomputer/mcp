@@ -4,18 +4,26 @@ import { idempotencyHeaders, idempotencyKeyFor } from '../api.js';
 import { CancelledError, ConflictError, isTransientForPoll, NotFoundError } from '../errors.js';
 import {
   describe,
+  failed,
   guarded,
   incompleteWarning,
   json,
   operationClause,
+  operationIdOf,
   refused,
   said,
   unwrapComputer,
+  withoutBodyText,
   withoutCredentials,
 } from '../format.js';
 import * as P from '../paths.js';
 import { heartbeat, POLL_MS, pollDelay, sleep } from '../poll.js';
-import { buildIdempotencyKeyArg, keyedFailure } from './operations.js';
+import {
+  buildIdempotencyKeyArg,
+  keyedFailure,
+  type OperationEnd,
+  pollOperation,
+} from './operations.js';
 import type { Registrar } from './types.js';
 
 /**
@@ -674,32 +682,145 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
     'restore_snapshot',
     {
       title: 'Restore a snapshot',
-      description: `Put a snapshot back onto the computer it came from, discarding everything on that disk since. Check \`restore_available\` in list_snapshots first: where it is false, the snapshot's usable copy is on a host its computer has left, and a restore is refused${opts.lifecycle ? ' while clone_snapshot still works' : ''}. Refused on an orphaned snapshot${opts.lifecycle ? ' — clone_snapshot is what works there' : ', and this server cannot fork one either: it was started with the lifecycle tools withheld'}. It leaves the computer RUNNING whatever state it was in: restoring a stopped one boots it, which is a start like any other and consumes running capacity. A disk snapshot comes back to a fresh boot, a memory one to the captured session, and either way a suspended session the computer was holding is discarded with the disk it was saved against.`,
+      description: `Put a snapshot back onto the computer it came from, discarding everything on that disk since. Check \`restore_available\` in list_snapshots first: where it is false, the snapshot's usable copy is on a host its computer has left, and a restore is refused${opts.lifecycle ? ' while clone_snapshot still works' : ''}. Refused on an orphaned snapshot${opts.lifecycle ? ' — clone_snapshot is what works there' : ', and this server cannot fork one either: it was started with the lifecycle tools withheld'}. It leaves the computer RUNNING whatever state it was in: restoring a stopped one boots it, which is a start like any other and consumes running capacity. A disk snapshot comes back to a fresh boot, a memory one to the captured session, and either way a suspended session the computer was holding is discarded with the disk it was saved against. A restore of a large snapshot can take many minutes: this waits for it to finish by default and answers once it has, or with the error the platform gave when it failed; pass wait: false to get its operation_id back as soon as the platform accepts it, and follow it with wait_for_operation. A second restore of the same computer while one is still running is refused (409, reason contention): wait for the first and try again. A wait reports progress while it runs, so a client that sends a progressToken and sets resetTimeoutOnProgress can hold the request open; a client that cannot should pass wait: false.`,
       inputSchema: {
         snapshot_id: z.string(),
         confirm: z
           .literal(true)
           .describe("Must be true. This overwrites the source computer's current disk."),
         idempotency_key: buildIdempotencyKeyArg,
+        wait: z
+          .boolean()
+          .default(true)
+          .describe(
+            'Wait for the restore to finish, and answer once it has. Set it false to get the operation_id back as soon as the platform accepts the restore, and then follow it with wait_for_operation or get_operation, which is what this does for you.',
+          ),
+        timeout_s: z
+          .number()
+          .int()
+          .min(5)
+          .max(3600)
+          .default(2700)
+          .describe(
+            'How long to wait for a restore the platform accepted and is still carrying out, before handing back and letting you poll. Ignored when wait is false. Giving up on the wait does not stop the restore.',
+          ),
       },
       annotations: { destructiveHint: true },
     },
-    ({ snapshot_id, idempotency_key }, extra) =>
+    ({ snapshot_id, idempotency_key, wait, timeout_s }, extra) =>
       guarded(async () => {
         // An acknowledgement, which /api/v1 is free to send as a 204 — and
         // `said` already omits the body when there is none to repeat.
+        //
+        // `Prefer: respond-async` asks the platform to answer once the restore
+        // is accepted rather than once it is done (OPL-6761): a 202 naming
+        // `respond-async` in `Preference-Applied` is a restore still running,
+        // and its operation is what says how it ended. Any other success is a
+        // restore already finished — what a platform that cannot answer early,
+        // or predates the preference, always sends.
         const key = idempotencyKeyFor(idempotency_key);
         let res: unknown;
+        let running: boolean;
         try {
-          res = await session.api
+          const answer = await session.api
             .with(extra.signal)
-            .send('POST', P.snapshotAction(snapshot_id, 'restore'), {
-              headers: idempotencyHeaders(key),
+            .sendObserved('POST', P.snapshotAction(snapshot_id, 'restore'), {
+              headers: { ...idempotencyHeaders(key), Prefer: 'respond-async' },
             });
+          res = answer.value;
+          running = answer.status === 202 || answer.respondedAsync;
         } catch (err) {
           return keyedFailure(err, 'restore_snapshot', 'restore', key);
         }
-        return said(`Restored ${snapshot_id}${operationClause(res)}.`, res);
+        if (!running) return said(`Restored ${snapshot_id}${operationClause(res)}.`, res);
+
+        const op = operationIdOf(res);
+        const accepted = `The platform accepted the restore of ${snapshot_id}${operationClause(res)} and is still carrying it out.`;
+        if (!op) {
+          return refused(
+            `${accepted} It sent no operation_id back, so there is nothing to wait on: THE RESTORE IS ` +
+              `RUNNING, and get_computer on its computer, or list_operations, shows when it has finished.`,
+            res,
+          );
+        }
+        const byHand = `wait_for_operation with ${op} answers when it has finished; get_operation reads where it got to.`;
+        if (!wait) return said(`${accepted} It is NOT finished yet: ${byHand}`, res);
+
+        const untilDeadline = AbortSignal.timeout(timeout_s * 1000);
+        const beat = heartbeat(extra, server.server);
+        try {
+          await beat(`Restoring ${snapshot_id} — accepted, operation ${op}.`);
+          let end: OperationEnd;
+          try {
+            end = await pollOperation(session.api, op, {
+              untilDeadline,
+              signal: extra.signal,
+              beat,
+              describe: (o) => `Restoring ${snapshot_id} — operation ${op} is ${o.state}.`,
+            });
+          } catch (err) {
+            // The shared formatter, not `err.message`, over the error with any
+            // body text it carried taken out: it keeps the status and request
+            // metadata, and never repeats a body it cannot read.
+            // The step it advises on is the read of the operation, which is
+            // why the platform's reason advice is left out.
+            const result = failed(withoutBodyText(err), false);
+            const [first, ...rest] = result.content;
+            const note =
+              `THE RESTORE'S OUTCOME IS UNCONFIRMED — reading its operation ${op} failed, not the ` +
+              `restore, which may still be running. ${byHand}`;
+            return {
+              ...result,
+              content:
+                first?.type === 'text'
+                  ? [{ ...first, text: `${first.text}\n\n${note}` }, ...rest]
+                  : [{ type: 'text', text: note }, ...result.content],
+            };
+          }
+          switch (end.kind) {
+            // The same answer, text and acknowledgement, a platform that
+            // finished before answering gives: whether it answered early is
+            // not the caller's concern once the restore has succeeded.
+            case 'succeeded':
+              return said(`Restored ${snapshot_id}${operationClause(res)}.`, res);
+            case 'failed': {
+              const why = end.op.error
+                ? `${end.op.error.code}: ${end.op.error.message}`
+                : 'the platform gave no reason';
+              const next =
+                end.op.error?.code === 'lost'
+                  ? ' The platform no longer knows how it ended: read get_computer to see the state the computer is in before restoring again.'
+                  : '';
+              return refused(
+                `THE RESTORE OF ${snapshot_id} FAILED (operation ${op}) — ${why}.${next}`,
+                end.op,
+              );
+            }
+            case 'unknown':
+              return refused(
+                `The restore of ${snapshot_id} (operation ${op}) finished as "${end.op.state}", a state this ` +
+                  `server does not know; read it with get_operation.`,
+                end.op,
+              );
+            case 'cancelled':
+              return refused(
+                `Cancelled while waiting for the restore of ${snapshot_id}. THE RESTORE IS STILL RUNNING — ` +
+                  `nothing was stopped. ${byHand}`,
+                end.last ?? res,
+              );
+            case 'deadline':
+              return refused(
+                end.blocked
+                  ? `Gave up watching the restore of ${snapshot_id} after ${timeout_s}s; the platform could not ` +
+                      `be asked — the last attempt said: ${end.blocked}. THE RESTORE IS STILL RUNNING. ${byHand}`
+                  : `Still restoring ${snapshot_id} after ${timeout_s}s. THE RESTORE IS STILL RUNNING and ` +
+                      `nothing was changed by giving up on the wait. ${byHand}`,
+                end.last ?? res,
+              );
+          }
+        } finally {
+          await beat.stop();
+        }
       }),
   );
 

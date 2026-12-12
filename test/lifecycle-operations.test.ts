@@ -39,7 +39,8 @@ const data = (result: CallToolResult) => JSON.parse(text(result).split('\n\n').a
 
 /**
  * Answers the requests `match` picks with the next body in turn (the last one
- * forever), and hands every other request to the fake platform.
+ * forever), and hands every other request to the fake platform. A function is
+ * called for a fresh answer each time, since a Response can be read only once.
  */
 function answer(match: (method: string, path: string) => boolean, ...bodies: unknown[]) {
   const record = globalThis.fetch;
@@ -51,6 +52,7 @@ function answer(match: (method: string, path: string) => boolean, ...bodies: unk
     if (!match(method, path)) return record(input as never, init);
     await record(input as never, init);
     const body = bodies[Math.min(served++, bodies.length - 1)];
+    if (typeof body === 'function') return (body as () => Response)();
     return body instanceof Response ? body : Response.json(body);
   }) as typeof fetch;
   return () => served;
@@ -371,5 +373,348 @@ describe('start_computer with resume_only', () => {
     for (const other of ['suspend_computer', 'restart_computer', 'stop_computer']) {
       expect(props(other)).not.toContain('resume_only');
     }
+  });
+});
+
+describe('restore_snapshot answered early (OPL-6761)', () => {
+  const RESTORE_OP = 'op_000000000000000000000006';
+  const restorePost = (m: string, p: string) => m === 'POST' && p === '/snapshots/snap-1/restore';
+  const accepted = () =>
+    new Response(JSON.stringify({ ok: true, operation_id: RESTORE_OP }), {
+      status: 202,
+      headers: { 'Content-Type': 'application/json', 'Preference-Applied': 'respond-async' },
+    });
+  const restoreOp = { ...OPERATION, id: RESTORE_OP, kind: 'restore', computer_id: 'vm-1' };
+
+  it('asks for an early answer, then waits on the operation until it succeeds', async () => {
+    answer(restorePost, accepted());
+    const served = answer(
+      operationRead,
+      { ...restoreOp, state: 'running', finished_at: null },
+      restoreOp,
+    );
+    vi.useFakeTimers();
+    const pending = (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const result = await pending;
+    expect(result.isError).not.toBe(true);
+    expect(text(result)).toContain(`Restored snap-1 (operation ${RESTORE_OP}).`);
+    expect(data(result)).toEqual({ ok: true, operation_id: RESTORE_OP });
+    expect(served()).toBe(2);
+    const post = platform.calls.find((c) => c.method === 'POST' && c.path.endsWith('/restore'));
+    expect(post?.headers.prefer).toBe('respond-async');
+    expect(post?.headers['idempotency-key']).toBeTruthy();
+    expect(platform.calls.filter((c) => c.method === 'GET').map((c) => c.path)).toEqual([
+      `/operations/${RESTORE_OP}`,
+      `/operations/${RESTORE_OP}`,
+    ]);
+  });
+
+  it('is an error carrying the code and the sentence when the restore fails', async () => {
+    answer(restorePost, accepted());
+    const failedOp = {
+      ...restoreOp,
+      state: 'failed',
+      error: {
+        code: 'restore_failed',
+        message: 'The restore did not finish; the computer is stopped.',
+      },
+    };
+    answer(operationRead, failedOp);
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('FAILED');
+    expect(text(result)).toContain(
+      'restore_failed: The restore did not finish; the computer is stopped.',
+    );
+    expect(data(result)).toEqual(failedOp);
+  });
+
+  it('tells a lost restore to read the computer', async () => {
+    answer(restorePost, accepted());
+    answer(operationRead, {
+      ...restoreOp,
+      state: 'failed',
+      error: { code: 'lost', message: 'The platform does not know how this ended.' },
+    });
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('lost: The platform does not know how this ended.');
+    expect(text(result)).toContain('get_computer');
+  });
+
+  it('returns at once on a 200, without reading the operation', async () => {
+    answer(restorePost, { ok: true, operation_id: RESTORE_OP });
+    const reads = answer(operationRead, restoreOp);
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(result.isError).not.toBe(true);
+    expect(text(result)).toContain(`Restored snap-1 (operation ${RESTORE_OP}).`);
+    expect(reads()).toBe(0);
+  });
+
+  it('with wait: false hands back the operation and says the restore is still running', async () => {
+    answer(restorePost, accepted());
+    const reads = answer(operationRead, restoreOp);
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+      wait: false,
+    });
+    expect(result.isError).not.toBe(true);
+    expect(text(result)).toContain('still carrying it out');
+    expect(text(result)).toContain(`wait_for_operation with ${RESTORE_OP}`);
+    expect(data(result)).toEqual({ ok: true, operation_id: RESTORE_OP });
+    expect(reads()).toBe(0);
+  });
+
+  it('refuses to call an accepted restore with no operation_id done', async () => {
+    answer(
+      restorePost,
+      new Response(JSON.stringify({ ok: true }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json', 'Preference-Applied': 'respond-async' },
+      }),
+    );
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('THE RESTORE IS RUNNING');
+  });
+
+  it('answers a restore that succeeded after a 202 exactly as one answered 200', async () => {
+    answer(restorePost, { ok: true, operation_id: RESTORE_OP });
+    const direct = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    platform.restore();
+    platform = installFakePlatform();
+    answer(restorePost, accepted());
+    answer(operationRead, restoreOp);
+    const waited = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(waited.isError).not.toBe(true);
+    expect(waited.content).toEqual(direct.content);
+  });
+
+  it('reports a failed read of the operation through the shared error wording', async () => {
+    answer(restorePost, accepted());
+    const raw = '{"unexpected":"shape","detail":"x"}';
+    answer(
+      operationRead,
+      new Response(raw, {
+        status: 422,
+        headers: { 'Content-Type': 'application/json', 'X-Request-Id': 'req-6761' },
+      }),
+    );
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(result.isError).toBe(true);
+    const said = text(result);
+    expect(said).not.toContain('"unexpected"');
+    expect(said).toContain('HTTP 422');
+    expect(said).toContain('req-6761');
+    expect(said).toContain("THE RESTORE'S OUTCOME IS UNCONFIRMED");
+    expect(said).toContain(RESTORE_OP);
+  });
+
+  it('hands back at its deadline, saying the restore is still running', async () => {
+    answer(restorePost, accepted());
+    answer(operationRead, { ...restoreOp, state: 'running', finished_at: null });
+    vi.useFakeTimers();
+    const pending = (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+      timeout_s: 5,
+    });
+    await vi.advanceTimersByTimeAsync(15_000);
+    const result = await pending;
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('Still restoring snap-1 after 5s');
+    expect(text(result)).toContain('THE RESTORE IS STILL RUNNING');
+    // The deadline is an AbortSignal.timeout, which runs on real time.
+  }, 15_000);
+});
+
+describe('a wait riding out a failed read of its operation (OPL-6761)', () => {
+  const RAW = 'diagnostic-detail-from-the-body-6761';
+  const broken = () =>
+    new Response(JSON.stringify({ unexpected: { detail: RAW } }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json', 'X-Request-Id': 'req-poll-6761' },
+    });
+
+  /** Calls a tool with progress on, returning the answer, the progress lines and the log lines. */
+  async function watched(name: string, args: Record<string, unknown>) {
+    const connection = await open();
+    const logs = vi.spyOn(connection.server.server, 'sendLoggingMessage');
+    const beats: string[] = [];
+    const result = (await connection.client.callTool({ name, arguments: args }, undefined, {
+      onprogress: (p) => beats.push(String(p.message ?? '')),
+      timeout: 60_000,
+    })) as CallToolResult;
+    const logged = logs.mock.calls.map(([m]) => String((m as { data: unknown }).data));
+    return { result, beats, logged };
+  }
+
+  it('wait_for_operation keeps the raw body out of its progress and its deadline answer', async () => {
+    answer(operationRead, broken);
+    const { result, beats, logged } = await watched('wait_for_operation', {
+      operation_id: OP_ID,
+      timeout_s: 2,
+    });
+    expect(result.isError).toBe(true);
+    expect(beats.length).toBeGreaterThan(0);
+    for (const line of [...beats, ...logged, text(result)]) expect(line).not.toContain(RAW);
+    expect(beats[0]).toContain('HTTP 500');
+    expect(beats[0]).toContain('req-poll-6761');
+    expect(text(result)).toContain('HTTP 500');
+  }, 15_000);
+
+  it('restore_snapshot keeps the raw body out of its progress and its deadline answer', async () => {
+    answer(
+      (m, p) => m === 'POST' && p === '/snapshots/snap-1/restore',
+      new Response(JSON.stringify({ ok: true, operation_id: OP_ID }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json', 'Preference-Applied': 'respond-async' },
+      }),
+    );
+    answer(operationRead, broken);
+    const { result, beats, logged } = await watched('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+      timeout_s: 5,
+    });
+    expect(result.isError).toBe(true);
+    expect(beats.some((b) => b.includes('HTTP 500'))).toBe(true);
+    for (const line of [...beats, ...logged, text(result)]) expect(line).not.toContain(RAW);
+    expect(text(result)).toContain('THE RESTORE IS STILL RUNNING');
+    expect(text(result)).toContain('HTTP 500');
+  }, 20_000);
+});
+
+describe('a failed read of the operation never repeats the body it carried (OPL-6761)', () => {
+  const CANARY = 'canary-from-the-body-6761';
+  const bodies = {
+    'an HTML 500': () =>
+      new Response(`<html><body><h1>Internal error</h1><p>${CANARY}</p></body></html>`, {
+        status: 500,
+        headers: { 'Content-Type': 'text/html', 'X-Request-Id': 'req-html-6761' },
+      }),
+    'a plain-text 422': () =>
+      new Response(`unprocessable: ${CANARY}`, {
+        status: 422,
+        headers: { 'Content-Type': 'text/plain', 'X-Request-Id': 'req-text-6761' },
+      }),
+    'a 200 that is not JSON': () =>
+      new Response(`not json at all ${CANARY}`, {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+  } as const;
+
+  async function watched(name: string, args: Record<string, unknown>) {
+    const connection = await open();
+    const logs = vi.spyOn(connection.server.server, 'sendLoggingMessage');
+    const beats: string[] = [];
+    const result = (await connection.client.callTool({ name, arguments: args }, undefined, {
+      onprogress: (p) => beats.push(String(p.message ?? '')),
+      timeout: 60_000,
+    })) as CallToolResult;
+    const logged = logs.mock.calls.map(([m]) => String((m as { data: unknown }).data));
+    return { result, out: [...beats, ...logged, text(result)] };
+  }
+
+  for (const [what, body] of Object.entries(bodies)) {
+    it(`wait_for_operation, given ${what}`, async () => {
+      answer(operationRead, body);
+      const { result, out } = await watched('wait_for_operation', {
+        operation_id: OP_ID,
+        timeout_s: 2,
+      });
+      expect(result.isError).toBe(true);
+      for (const line of out) expect(line).not.toContain(CANARY);
+      if (what !== 'a 200 that is not JSON') expect(text(result)).toMatch(/HTTP (500|422)/);
+      else expect(text(result)).toContain('not shown');
+    }, 15_000);
+
+    it(`restore_snapshot, given ${what}`, async () => {
+      answer(
+        (m, p) => m === 'POST' && p === '/snapshots/snap-1/restore',
+        new Response(JSON.stringify({ ok: true, operation_id: OP_ID }), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json', 'Preference-Applied': 'respond-async' },
+        }),
+      );
+      answer(operationRead, body);
+      const { result, out } = await watched('restore_snapshot', {
+        snapshot_id: 'snap-1',
+        confirm: true,
+        timeout_s: 5,
+      });
+      expect(result.isError).toBe(true);
+      for (const line of out) expect(line).not.toContain(CANARY);
+      expect(text(result)).toMatch(/STILL RUNNING|UNCONFIRMED/);
+      expect(text(result)).toContain(OP_ID);
+    }, 20_000);
+  }
+});
+
+describe('a failed read of the operation shows no record the body kept (OPL-6761)', () => {
+  const kept = () =>
+    Response.json(
+      {
+        error: 'The operation could not be read.',
+        steps_taken: [{ detail: 'canary-steps-taken-6761' }],
+        steps: [{ detail: 'canary-steps-6761' }],
+        usage: { diagnostic: 'canary-usage-6761' },
+      },
+      { status: 422 },
+    );
+  const canaries = ['canary-steps-taken-6761', 'canary-steps-6761', 'canary-usage-6761'];
+
+  it('wait_for_operation', async () => {
+    answer(operationRead, kept);
+    const result = await (await open()).call('wait_for_operation', { operation_id: OP_ID });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('The operation could not be read.');
+    for (const c of canaries) expect(text(result)).not.toContain(c);
+  });
+
+  it('restore_snapshot', async () => {
+    answer(
+      (m, p) => m === 'POST' && p === '/snapshots/snap-1/restore',
+      new Response(JSON.stringify({ ok: true, operation_id: OP_ID }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json', 'Preference-Applied': 'respond-async' },
+      }),
+    );
+    answer(operationRead, kept);
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('The operation could not be read.');
+    expect(text(result)).toContain('UNCONFIRMED');
+    for (const c of canaries) expect(text(result)).not.toContain(c);
   });
 });

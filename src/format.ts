@@ -4,8 +4,11 @@ import {
   clipboardWriteBusy,
   clipboardWriteBusyAdvice,
   codeAdvice,
+  GatewayTimeoutError,
   isTransient,
   MandalaError,
+  messageFromBody,
+  OriginResponseError,
   OriginTLSError,
   OriginUnreachableError,
   outcomeUnknownOn503,
@@ -19,6 +22,7 @@ import {
   trialUnavailableAdvice,
   UNCLASSIFIED_CONFLICT_ADVICE,
   UnavailableError,
+  UnreadableBodyError,
   unclassifiedConflict,
 } from './errors.js';
 
@@ -200,6 +204,102 @@ export function apiErrorMessage(error: APIError): string {
   // Tailored transport warnings and ordinary text messages remain unchanged.
   if (error.body !== undefined && /^\s*[[{]/.test(error.message)) return `HTTP ${error.status}`;
   return error.message;
+}
+
+/**
+ * The same error, with nothing in its message that the platform did not offer
+ * as one (OPL-6761).
+ *
+ * For the operation waits, which repeat a failure into progress lines, log
+ * lines and the answer they give. A message is kept when it is this server's
+ * own wording, or the sentence a JSON error envelope carried as its message;
+ * anything else an error's message can hold (an HTML page, a plain-text body,
+ * an unrecognised JSON envelope, the start of a success body that was not
+ * JSON) is replaced by the status alone. The status, request id and the other
+ * response metadata stay on the error; its body is cut down to the fields the
+ * advice for a refusal reads, so nothing else it carried is shown either.
+ *
+ * Scoped to those waits on purpose: {@link apiErrorMessage} keeps ordinary
+ * text messages for every other tool.
+ */
+export function withoutBodyText(err: unknown): unknown {
+  if (err instanceof UnreadableBodyError) return new MandalaError(err.withoutExcerpt);
+  if (!(err instanceof APIError)) return err;
+  const said = messageFromBody(err.body);
+  const kept =
+    originWording(err) !== undefined ||
+    (said !== undefined && err.message === said) ||
+    err.message === `HTTP ${err.status}` ||
+    // The wording this server substitutes for a gateway's or an edge's answer
+    // that named nothing; see errorForStatus.
+    (said === undefined &&
+      (err instanceof GatewayTimeoutError ||
+        err instanceof OriginResponseError ||
+        err.status === 502));
+  // Always a copy, and always with the body cut down to the fields the advice
+  // reads: anything else a body carries (a record of work kept, a usage
+  // block, a field nobody documented) would otherwise be shown beside it.
+  const plain = Object.create(Object.getPrototypeOf(err)) as APIError;
+  Object.assign(plain, err);
+  for (const [name, value] of [
+    ['message', kept ? err.message : `HTTP ${err.status}`],
+    ['body', errorFieldsOf(err.body)],
+  ] as const) {
+    Object.defineProperty(plain, name, { value, writable: true, configurable: true });
+  }
+  plain.stack = err.stack;
+  return plain;
+}
+
+/**
+ * The fields of an error body the advice for a refusal reads, and nothing
+ * else: its sentence and code, its one-word reason, the operation it named,
+ * and the figures an insufficient balance quotes. Only scalars are kept.
+ */
+function errorFieldsOf(body: unknown): Record<string, unknown> | undefined {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined;
+  const from = body as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const name of [
+    'code',
+    'reason',
+    'operation_id',
+    'detail',
+    'title',
+    'projected_micros',
+    'required_micros',
+  ]) {
+    const v = from[name];
+    if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[name] = v;
+  }
+  const e = from.error;
+  if (typeof e === 'string') out.error = e;
+  else if (e && typeof e === 'object' && !Array.isArray(e)) {
+    const inner: Record<string, string> = {};
+    for (const name of ['code', 'message', 'reason']) {
+      const v = (e as Record<string, unknown>)[name];
+      if (typeof v === 'string') inner[name] = v;
+    }
+    out.error = inner;
+  }
+  return out;
+}
+
+/**
+ * One line about a failed request, for a wait that rides it out and says so in
+ * its progress and in the answer it gives at its deadline.
+ *
+ * Through {@link withoutBodyText}, never `err.message`: a body this server
+ * cannot read leaves raw text in the message, and a progress line or a log
+ * line is no place to repeat it. The status and the request id are kept, being
+ * what makes the failure traceable.
+ */
+export function errorLine(err: unknown): string {
+  const safe = withoutBodyText(err);
+  if (!(safe instanceof APIError)) return safe instanceof Error ? safe.message : String(safe);
+  const message = apiErrorMessage(safe);
+  const status = message === `HTTP ${safe.status}` ? message : `${message} (HTTP ${safe.status})`;
+  return safe.requestId ? `${status}, request ${safe.requestId}` : status;
 }
 
 /**

@@ -17,6 +17,22 @@ export class MandalaError extends Error {
   override name = 'MandalaError';
 }
 
+/**
+ * A success answer whose body was not the JSON the route promises.
+ *
+ * Its message quotes the start of the body, as it always has; `withoutExcerpt`
+ * says the same thing without it, for the places that repeat a failure into a
+ * progress line or an answer about a wait (OPL-6761).
+ */
+export class UnreadableBodyError extends MandalaError {
+  constructor(
+    message: string,
+    readonly withoutExcerpt: string,
+  ) {
+    super(message);
+  }
+}
+
 /** Optional diagnostics supplied by an HTTP response; never permission to replay a request. */
 export interface APIErrorMetadata {
   requestId?: string;

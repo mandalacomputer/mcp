@@ -14,6 +14,38 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Changed
+
+- `restore_snapshot` now asks the platform to answer as soon as it accepts a
+  restore (`Prefer: respond-async`, OPL-6761), rather than holding the request
+  open until a large snapshot has been put back. When the platform answers
+  `202` it waits on the restore's operation, reporting progress, and answers
+  once the restore has finished with the same answer as before; a restore that fails is now a tool
+  error carrying the operation's `error.code` (such as `restore_failed`, or
+  `lost`, which says to read the computer) and the platform's sentence. A
+  platform that answers `200` has already finished the restore, and that is
+  returned at once as before, so older platforms behave as they did.
+- `restore_snapshot` takes `wait` (default true) and `timeout_s` (default
+  2700, up to 3600). With `wait: false` it hands back the operation_id as soon
+  as the platform accepts the restore and says the restore is still running;
+  follow it with `wait_for_operation`. A wait that runs out, or is cancelled,
+  is an error saying the restore is still running, never a failure of it; so
+  is a read of the operation that fails, which says the restore's outcome is
+  unconfirmed and names the operation to follow.
+- `get_operation` and `wait_for_operation` name `restore_failed` among the
+  failure codes, and say a restore the platform accepted early stays running
+  until it finishes.
+
+### Fixed
+
+- `wait_for_operation`, and the wait in `restore_snapshot`, no longer repeat
+  any part of a response body in their progress messages, log lines or
+  answers when a read of the operation fails: not an unrecognised JSON error,
+  an HTML page, a plain-text body, or a success answer that was not JSON. They
+  give the status and request id instead, and keep the platform's sentence
+  only when it came as the message of a JSON error. Nor do they show a record
+  of work or usage such a body carried; other tools still do.
+
 ## [0.32.0] - 2026-12-11
 
 ### Changed
