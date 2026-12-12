@@ -43,7 +43,8 @@ are wording changes, and they are behaviour changes in the way that matters.
   answers when a read of the operation fails: not an unrecognised JSON error,
   an HTML page, a plain-text body, or a success answer that was not JSON. They
   give the status and request id instead, and keep the platform's sentence
-  only when it came as the message of a JSON error.
+  only when it came as the message of a JSON error. Nor do they show a record
+  of work or usage such a body carried; other tools still do.
 
 ## [0.32.0] - 2026-12-11
 

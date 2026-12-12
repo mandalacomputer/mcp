@@ -677,3 +677,44 @@ describe('a failed read of the operation never repeats the body it carried (OPL-
     }, 20_000);
   }
 });
+
+describe('a failed read of the operation shows no record the body kept (OPL-6761)', () => {
+  const kept = () =>
+    Response.json(
+      {
+        error: 'The operation could not be read.',
+        steps_taken: [{ detail: 'canary-steps-taken-6761' }],
+        steps: [{ detail: 'canary-steps-6761' }],
+        usage: { diagnostic: 'canary-usage-6761' },
+      },
+      { status: 422 },
+    );
+  const canaries = ['canary-steps-taken-6761', 'canary-steps-6761', 'canary-usage-6761'];
+
+  it('wait_for_operation', async () => {
+    answer(operationRead, kept);
+    const result = await (await open()).call('wait_for_operation', { operation_id: OP_ID });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('The operation could not be read.');
+    for (const c of canaries) expect(text(result)).not.toContain(c);
+  });
+
+  it('restore_snapshot', async () => {
+    answer(
+      (m, p) => m === 'POST' && p === '/snapshots/snap-1/restore',
+      new Response(JSON.stringify({ ok: true, operation_id: OP_ID }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json', 'Preference-Applied': 'respond-async' },
+      }),
+    );
+    answer(operationRead, kept);
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('The operation could not be read.');
+    expect(text(result)).toContain('UNCONFIRMED');
+    for (const c of canaries) expect(text(result)).not.toContain(c);
+  });
+});
