@@ -1398,7 +1398,8 @@ socket that presents its credential only as `?token=` is refused with the
 `401` a missing credential gets. This server's own event stream uses the
 subprotocol form whenever the computer offers it; a `webSocket` factory you
 give `Session` does too only when it is marked `acceptsProtocols: true`, and
-one that is not keeps the URL form.
+one that is not keeps the URL form. A computer that does not offer it is
+connected with the URL form, which is refused from that date as well.
 
 **Desktop links are credentials.** `get_desktop_url` returns the watch-only URL
 by default — the platform drops input on that socket, so it is safe to hand to
