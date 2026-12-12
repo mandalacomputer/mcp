@@ -14,6 +14,26 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Changed
+
+- `restore_snapshot` now asks the platform to answer as soon as it accepts a
+  restore (`Prefer: respond-async`, OPL-6761), rather than holding the request
+  open until a large snapshot has been put back. When the platform answers
+  `202` it waits on the restore's operation, reporting progress, and answers
+  once the restore has finished, as before; a restore that fails is now a tool
+  error carrying the operation's `error.code` (such as `restore_failed`, or
+  `lost`, which says to read the computer) and the platform's sentence. A
+  platform that answers `200` has already finished the restore, and that is
+  returned at once as before, so older platforms behave as they did.
+- `restore_snapshot` takes `wait` (default true) and `timeout_s` (default
+  2700, up to 3600). With `wait: false` it hands back the operation_id as soon
+  as the platform accepts the restore and says the restore is still running;
+  follow it with `wait_for_operation`. A wait that runs out, or is cancelled,
+  is an error saying the restore is still running, never a failure of it.
+- `get_operation` and `wait_for_operation` name `restore_failed` among the
+  failure codes, and say a restore the platform accepted early stays running
+  until it finishes.
+
 ## [0.32.0] - 2026-12-11
 
 ### Changed

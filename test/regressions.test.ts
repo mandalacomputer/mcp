@@ -3690,6 +3690,7 @@ describe('the tools our own prose tells a model to call', () => {
     'build_failed',
     'computer_gone',
     'move_failed',
+    'restore_failed',
     'resize_not_applied',
     // Activity-page history continuation and revision-change checkpoints.
     'next_cursor',

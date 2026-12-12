@@ -937,6 +937,27 @@ export class Api {
   }
 
   /**
+   * `send`, plus the status it was answered with and whether the platform
+   * honoured a `Prefer: respond-async` (RFC 7240): `Preference-Applied`
+   * naming `respond-async` means the work was accepted and is still running,
+   * where an ordinary 2xx means it has finished.
+   */
+  async sendObserved<T = unknown>(
+    method: string,
+    path: string,
+    opts: RequestOptions = {},
+  ): Promise<{ status: number; value: T | undefined; respondedAsync: boolean }> {
+    return this.#guard(method, path, opts, async () => {
+      const resp = await this.#fetch(method, path, opts);
+      const value = await this.#decode<T>(resp, method, path, opts.signal ?? this.#signal);
+      const applied = (resp.headers.get('Preference-Applied') ?? '')
+        .split(',')
+        .some((p) => p.split(';')[0]?.trim().toLowerCase() === 'respond-async');
+      return { status: resp.status, value, respondedAsync: applied };
+    });
+  }
+
+  /**
    * A collection read that the platform may have had to answer short.
    *
    * `GET /computers` and `GET /snapshots` are fan-outs across the fleet, so a

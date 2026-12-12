@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { IDEMPOTENCY_KEY_PATTERN } from '../api.js';
+import { type Api, IDEMPOTENCY_KEY_PATTERN } from '../api.js';
 import {
   type APIError,
   CancelledError,
@@ -14,7 +14,7 @@ import {
 } from '../errors.js';
 import { failed, guarded, operationIdOf, refused, said, unavailableAdvice } from '../format.js';
 import * as P from '../paths.js';
-import { heartbeat, POLL_MS, pollDelay, sleep } from '../poll.js';
+import { type Heartbeat, heartbeat, POLL_MS, pollDelay, sleep } from '../poll.js';
 import { label, metadata, metadataCall } from './directory.js';
 import { readAnnotations } from './results.js';
 import type { Registrar } from './types.js';
@@ -40,7 +40,7 @@ const operation = z.object({
   updated_at: z.string(),
   finished_at: z.string().nullable(),
 });
-type Operation = z.infer<typeof operation>;
+export type Operation = z.infer<typeof operation>;
 
 const page = z.object({
   operations: z.array(operation),
@@ -173,7 +173,7 @@ const operationIdArg = z
   );
 
 /** The sentence every answer about an operation starts with. */
-const line = (op: Operation): string =>
+export const line = (op: Operation): string =>
   `${op.id}: ${op.kind}${op.computer_id ? ` of ${op.computer_id}` : ''} — ${op.state}` +
   (op.error ? ` (${op.error.code}: ${op.error.message})` : '') +
   (op.idempotency_key ? ` [idempotency_key ${JSON.stringify(op.idempotency_key)}]` : '');
@@ -186,12 +186,79 @@ const line = (op: Operation): string =>
 const NOT_BOOTED =
   'succeeded means the platform finished its step, not that the desktop has booted: wait_for_computer is still the wait for a desktop that answers.';
 
+/** How a {@link pollOperation} ended. */
+export type OperationEnd =
+  | { kind: 'succeeded' | 'failed' | 'unknown'; op: Operation }
+  | { kind: 'cancelled'; last: Operation | undefined }
+  | { kind: 'deadline'; last: Operation | undefined; blocked: string | undefined };
+
+/**
+ * Poll one operation until it is final, the caller gives up, or the deadline
+ * passes. Rides out transient failures; any other failure is thrown.
+ *
+ * Shared by wait_for_operation and the tools that wait on the operation their
+ * own call started, so the rules about what counts as final live in one place.
+ * `describe` is the progress line for a live turn.
+ */
+export async function pollOperation(
+  api: Api,
+  opId: string,
+  opts: {
+    untilDeadline: AbortSignal;
+    signal: AbortSignal | undefined;
+    beat: Heartbeat;
+    describe?: (op: Operation) => string;
+  },
+): Promise<OperationEnd> {
+  const { untilDeadline, beat } = opts;
+  const path = P.operation(opId);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, untilDeadline]) : untilDeadline;
+  const polled = api.with(signal);
+  const describe = opts.describe ?? line;
+  let last: Operation | undefined;
+  let blocked: string | undefined;
+  while (!untilDeadline.aborted) {
+    if (opts.signal?.aborted) return { kind: 'cancelled', last };
+    let raw: unknown;
+    try {
+      raw = await polled.json('GET', path);
+    } catch (err) {
+      if (opts.signal?.aborted) continue;
+      if (err instanceof CancelledError) {
+        if (untilDeadline.aborted) break;
+        blocked = err.message;
+        await sleep(POLL_MS, signal);
+        continue;
+      }
+      if (!isTransientForPoll(err)) throw err;
+      blocked = err instanceof Error ? err.message : String(err);
+      await beat(`${opId} — the platform could not be asked: ${blocked}`);
+      await sleep(pollDelay(err), signal);
+      continue;
+    }
+    const op = metadata(operation, raw);
+    last = op;
+    blocked = undefined;
+    if (op.state === 'succeeded') return { kind: 'succeeded', op };
+    if (op.state === 'failed') return { kind: 'failed', op };
+    // A state this server does not know, on an operation the platform says
+    // has FINISHED, is a final state added after it was written. Polling it
+    // would run to the deadline and then call it live.
+    if (op.finished_at !== null && op.state !== 'pending' && op.state !== 'running') {
+      return { kind: 'unknown', op };
+    }
+    await beat(describe(op));
+    await sleep(POLL_MS, signal);
+  }
+  return { kind: 'deadline', last, blocked };
+}
+
 export const registerOperations: Registrar = (server, session) => {
   server.registerTool(
     'get_operation',
     {
       title: 'Read a lifecycle operation',
-      description: `One lifecycle operation: what an accepted create, clone, start, stop, suspend, restart, snapshot restore, resize, move or delete started, and where it got to. A call made with an idempotency_key is recorded pending before it is carried out, so it can be found even when its answer was lost; one the platform never heard end is failed with error.code lost. state is pending or running while live, and succeeded or failed once final; a failed one carries error.code (start_failed, build_failed, computer_gone, move_failed, resize_not_applied, lost, and more may be added) and a sentence. Most are already succeeded when the call that started them answered; a clone is running until its disk is copied, and a move until it lands. ${NOT_BOOTED} An id this key cannot see — another account's, or for a key confined to a workspace, one about a computer outside it — or one that has expired, is not found.`,
+      description: `One lifecycle operation: what an accepted create, clone, start, stop, suspend, restart, snapshot restore, resize, move or delete started, and where it got to. A call made with an idempotency_key is recorded pending before it is carried out, so it can be found even when its answer was lost; one the platform never heard end is failed with error.code lost. state is pending or running while live, and succeeded or failed once final; a failed one carries error.code (start_failed, build_failed, restore_failed, computer_gone, move_failed, resize_not_applied, lost, and more may be added) and a sentence. Most are already succeeded when the call that started them answered; a clone is running until its disk is copied, a move until it lands, and a snapshot restore the platform accepted before finishing until it has finished. ${NOT_BOOTED} An id this key cannot see — another account's, or for a key confined to a workspace, one about a computer outside it — or one that has expired, is not found.`,
       inputSchema: { operation_id: operationIdArg },
       annotations: readAnnotations,
     },
@@ -256,7 +323,7 @@ export const registerOperations: Registrar = (server, session) => {
     'wait_for_operation',
     {
       title: 'Wait for a lifecycle operation to finish',
-      description: `Poll a lifecycle operation until it is final. Answers once it has succeeded; a failed one is an error carrying error.code and the platform's sentence (resize_not_applied is a move that landed at the old size: the computer has moved, and update_computer finishes the resize). ${NOT_BOOTED} Most operations are already final when their call answers, so this is for a clone (running until its disk is copied) or a move. Reports progress while it waits, so a client that sends a progressToken and sets resetTimeoutOnProgress can hold the request open; get_operation reads it if the wait runs out.`,
+      description: `Poll a lifecycle operation until it is final. Answers once it has succeeded; a failed one is an error carrying error.code and the platform's sentence (resize_not_applied is a move that landed at the old size: the computer has moved, and update_computer finishes the resize). ${NOT_BOOTED} Most operations are already final when their call answers, so this is for a clone (running until its disk is copied), a move, or a snapshot restore started with wait: false. Reports progress while it waits, so a client that sends a progressToken and sets resetTimeoutOnProgress can hold the request open; get_operation reads it if the wait runs out.`,
       inputSchema: {
         operation_id: operationIdArg,
         timeout_s: z
@@ -271,63 +338,37 @@ export const registerOperations: Registrar = (server, session) => {
     },
     ({ operation_id, timeout_s }, extra) =>
       guarded(async () => {
-        const path = P.operation(operation_id);
         const untilDeadline = AbortSignal.timeout(timeout_s * 1000);
-        const signal = extra.signal
-          ? AbortSignal.any([extra.signal, untilDeadline])
-          : untilDeadline;
-        const api = session.api.with(signal);
         const beat = heartbeat(extra, server.server);
-        let last: Operation | undefined;
-        let blocked: string | undefined;
         try {
-          while (!untilDeadline.aborted) {
-            if (extra.signal?.aborted) {
+          const end = await pollOperation(session.api, operation_id, {
+            untilDeadline,
+            signal: extra.signal,
+            beat,
+          });
+          switch (end.kind) {
+            case 'succeeded':
+              return said(`${line(end.op)}.\n\n${NOT_BOOTED}`, end.op);
+            case 'failed':
+              return refused(`${line(end.op)}.`, end.op);
+            case 'unknown':
+              return refused(
+                `${line(end.op)}. It has finished in a state this server does not know; read it with get_operation.`,
+                end.op,
+              );
+            case 'cancelled':
               return refused(
                 `Cancelled while waiting for ${operation_id}. The operation is not stopped by that; get_operation says where it got to.`,
-                last,
+                end.last,
               );
-            }
-            let raw: unknown;
-            try {
-              raw = await api.json('GET', path);
-            } catch (err) {
-              if (extra.signal?.aborted) continue;
-              if (err instanceof CancelledError) {
-                if (untilDeadline.aborted) break;
-                blocked = err.message;
-                await sleep(POLL_MS, signal);
-                continue;
-              }
-              if (!isTransientForPoll(err)) throw err;
-              blocked = err instanceof Error ? err.message : String(err);
-              await beat(`${operation_id} — the platform could not be asked: ${blocked}`);
-              await sleep(pollDelay(err), signal);
-              continue;
-            }
-            const op = metadata(operation, raw);
-            last = op;
-            blocked = undefined;
-            if (op.state === 'succeeded') return said(`${line(op)}.\n\n${NOT_BOOTED}`, op);
-            if (op.state === 'failed') return refused(`${line(op)}.`, op);
-            // A state this server does not know, on an operation the platform
-            // says has FINISHED, is a final state added after it was written.
-            // Polling it would run to the deadline and then call it live.
-            if (op.finished_at !== null && op.state !== 'pending' && op.state !== 'running') {
+            case 'deadline':
               return refused(
-                `${line(op)}. It has finished in a state this server does not know; read it with get_operation.`,
-                op,
+                end.blocked
+                  ? `Gave up after ${timeout_s}s; the platform could not be asked — the last attempt said: ${end.blocked}. The operation is not stopped by that; get_operation says where it got to.`
+                  : `Still ${end.last?.state ?? 'live'} after ${timeout_s}s. The operation is not stopped by that; wait again, or read it with get_operation.`,
+                end.last,
               );
-            }
-            await beat(line(op));
-            await sleep(POLL_MS, signal);
           }
-          return refused(
-            blocked
-              ? `Gave up after ${timeout_s}s; the platform could not be asked — the last attempt said: ${blocked}. The operation is not stopped by that; get_operation says where it got to.`
-              : `Still ${last?.state ?? 'live'} after ${timeout_s}s. The operation is not stopped by that; wait again, or read it with get_operation.`,
-            last,
-          );
         } finally {
           await beat.stop();
         }

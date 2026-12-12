@@ -569,7 +569,7 @@ export const PARAMETERS: ReadonlyMap<string, readonly string[]> = new Map([
   ['GET snapshots', ['query:allow_partial', 'query:include']],
   ['GET computers/:id/snapshots', []],
   ['POST computers/:id/snapshots', ['body:name', 'body:memory']],
-  ['POST snapshots/:id/restore', ['header:Idempotency-Key']],
+  ['POST snapshots/:id/restore', ['header:Idempotency-Key', 'header:Prefer']],
   [
     'POST snapshots/:id/clone',
     ['body:name', 'body:memory', 'body:inherit_secrets', 'header:Idempotency-Key'],

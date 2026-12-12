@@ -373,3 +373,139 @@ describe('start_computer with resume_only', () => {
     }
   });
 });
+
+describe('restore_snapshot answered early (OPL-6761)', () => {
+  const RESTORE_OP = 'op_000000000000000000000006';
+  const restorePost = (m: string, p: string) => m === 'POST' && p === '/snapshots/snap-1/restore';
+  const accepted = () =>
+    new Response(JSON.stringify({ ok: true, operation_id: RESTORE_OP }), {
+      status: 202,
+      headers: { 'Content-Type': 'application/json', 'Preference-Applied': 'respond-async' },
+    });
+  const restoreOp = { ...OPERATION, id: RESTORE_OP, kind: 'restore', computer_id: 'vm-1' };
+
+  it('asks for an early answer, then waits on the operation until it succeeds', async () => {
+    answer(restorePost, accepted());
+    const served = answer(
+      operationRead,
+      { ...restoreOp, state: 'running', finished_at: null },
+      restoreOp,
+    );
+    vi.useFakeTimers();
+    const pending = (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const result = await pending;
+    expect(result.isError).not.toBe(true);
+    expect(text(result)).toContain(`Restored snap-1 (operation ${RESTORE_OP}).`);
+    expect(served()).toBe(2);
+    const post = platform.calls.find((c) => c.method === 'POST' && c.path.endsWith('/restore'));
+    expect(post?.headers.prefer).toBe('respond-async');
+    expect(post?.headers['idempotency-key']).toBeTruthy();
+    expect(platform.calls.filter((c) => c.method === 'GET').map((c) => c.path)).toEqual([
+      `/operations/${RESTORE_OP}`,
+      `/operations/${RESTORE_OP}`,
+    ]);
+  });
+
+  it('is an error carrying the code and the sentence when the restore fails', async () => {
+    answer(restorePost, accepted());
+    const failedOp = {
+      ...restoreOp,
+      state: 'failed',
+      error: {
+        code: 'restore_failed',
+        message: 'The restore did not finish; the computer is stopped.',
+      },
+    };
+    answer(operationRead, failedOp);
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('FAILED');
+    expect(text(result)).toContain(
+      'restore_failed: The restore did not finish; the computer is stopped.',
+    );
+    expect(data(result)).toEqual(failedOp);
+  });
+
+  it('tells a lost restore to read the computer', async () => {
+    answer(restorePost, accepted());
+    answer(operationRead, {
+      ...restoreOp,
+      state: 'failed',
+      error: { code: 'lost', message: 'The platform does not know how this ended.' },
+    });
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('lost: The platform does not know how this ended.');
+    expect(text(result)).toContain('get_computer');
+  });
+
+  it('returns at once on a 200, without reading the operation', async () => {
+    answer(restorePost, { ok: true, operation_id: RESTORE_OP });
+    const reads = answer(operationRead, restoreOp);
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(result.isError).not.toBe(true);
+    expect(text(result)).toContain(`Restored snap-1 (operation ${RESTORE_OP}).`);
+    expect(reads()).toBe(0);
+  });
+
+  it('with wait: false hands back the operation and says the restore is still running', async () => {
+    answer(restorePost, accepted());
+    const reads = answer(operationRead, restoreOp);
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+      wait: false,
+    });
+    expect(result.isError).not.toBe(true);
+    expect(text(result)).toContain('still carrying it out');
+    expect(text(result)).toContain(`wait_for_operation with ${RESTORE_OP}`);
+    expect(data(result)).toEqual({ ok: true, operation_id: RESTORE_OP });
+    expect(reads()).toBe(0);
+  });
+
+  it('refuses to call an accepted restore with no operation_id done', async () => {
+    answer(
+      restorePost,
+      new Response(JSON.stringify({ ok: true }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json', 'Preference-Applied': 'respond-async' },
+      }),
+    );
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('THE RESTORE IS RUNNING');
+  });
+
+  it('hands back at its deadline, saying the restore is still running', async () => {
+    answer(restorePost, accepted());
+    answer(operationRead, { ...restoreOp, state: 'running', finished_at: null });
+    vi.useFakeTimers();
+    const pending = (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+      timeout_s: 5,
+    });
+    await vi.advanceTimersByTimeAsync(15_000);
+    const result = await pending;
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('Still restoring snap-1 after 5s');
+    expect(text(result)).toContain('THE RESTORE IS STILL RUNNING');
+    // The deadline is an AbortSignal.timeout, which runs on real time.
+  }, 15_000);
+});
