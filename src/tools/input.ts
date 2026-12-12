@@ -761,6 +761,20 @@ export const registerInput: Registrar = (server, session) => {
         false,
       );
     }
+    // And a success that does not say the one action completed is not taken
+    // as one: an empty or malformed answer is no evidence the action landed,
+    // and a model told it did goes on from a screen that never changed.
+    if (body.ok !== true || body.completed !== 1) {
+      return withPicture(
+        refused(
+          'The platform answered without confirming that the action completed, so whether it happened is unknown. Look before sending it again.',
+        ),
+        body,
+        id,
+        a,
+        false,
+      );
+    }
     const line = lineFor(first);
     return withPicture(context ? withContext(line, body) : said(line), body, id, a, true);
   };

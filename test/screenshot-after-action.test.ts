@@ -535,6 +535,21 @@ describe('screenshot after an input action', () => {
     });
 
     it.each([
+      ['an empty object', {}],
+      ['an array', []],
+      ['ok without a count', { ok: true, results: [] }],
+      ['no action completed', { ok: true, completed: 0, results: [] }],
+      ['ok as a string', { ok: 'true', completed: 1, results: [{ ok: true }] }],
+    ])('does not claim an action that %s does not confirm', async (_name, answer) => {
+      const { res, sent } = await run('click', { x: 1, y: 2, screenshot: true }, json(answer));
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toContain('without confirming that the action completed');
+      expect(textOf(res)).not.toContain('left_click at');
+      expect(textOf(res)).not.toContain('happened all the same');
+      expect(sent).toHaveLength(1);
+    });
+
+    it.each([
       [
         'an older platform',
         400,

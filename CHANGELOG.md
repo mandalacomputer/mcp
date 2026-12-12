@@ -31,7 +31,9 @@ are wording changes, and they are behaviour changes in the way that matters.
   picture that cannot be taken (or read, or is over the inline image limit) is
   reported in its place beside an action that still happened; an action that
   fails part way is reported as before, with the picture of the screen as it
-  stopped when the platform sends one. The options without `screenshot: true`
+  stopped when the platform sends one; an answer that does not confirm the
+  action completed is an error saying its outcome is unknown, never a
+  success. The options without `screenshot: true`
   are refused. Without them, nothing a tool sends or answers changes.
   `paste_text`, `mouse_button`, `wait` and `cursor_position` do not take it.
 
