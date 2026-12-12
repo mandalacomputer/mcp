@@ -3632,6 +3632,16 @@ describe('the tools our own prose tells a model to call', () => {
     'ends_at',
     'ends_in_hours',
     'timeout_s',
+    // The wait before the picture an input tool takes with screenshot: true
+    // (OPL-7285). A parameter of the input tools, not a tool.
+    'settle_ms',
+    // That picture's shape (OPL-7285), named in one another's descriptions,
+    // and press_key's hold, which the flag cannot be sent with. Parameters.
+    'screenshot_width',
+    'screenshot_scale',
+    'screenshot_format',
+    'screenshot_quality',
+    'hold_seconds',
     // run_agent's own loop bound, named in its description because a client
     // that cannot hold the request open past its default timeout has to lower
     // it. A parameter, not a tool.

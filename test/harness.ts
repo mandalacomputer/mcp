@@ -999,6 +999,21 @@ function respond(
       stdout_offset: 5,
     });
   }
+  // A batch that asked for the screen after it (OPL-7285) gets the platform's
+  // batch answer with a one-pixel PNG, and its capture, in the answer.
+  if (path.endsWith('/input') && query.get('screenshot') === '1') {
+    return json({
+      ok: true,
+      completed: 1,
+      results: [{ ok: true }],
+      screenshot: {
+        media_type: query.get('format') === 'jpeg' ? 'image/jpeg' : 'image/png',
+        data: PNG_1PX,
+        capture: '0123456789abcdef',
+        capture_size: '1x1',
+      },
+    });
+  }
   // An input call that asked for the desktop afterwards (OPL-5472) gets it, in
   // the platform's shape; one that did not gets the plain ack.
   if (path.endsWith('/input') && query.get('context') === '1') {

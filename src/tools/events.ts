@@ -127,8 +127,18 @@ async function reconcile(
   cancel?: AbortSignal,
   deadline?: AbortSignal,
 ): Promise<Record<string, unknown>> {
+  // The bound's own timer, held by this call rather than by
+  // `AbortSignal.timeout`: a timeout signal is held weakly, and when nothing
+  // else references it a garbage collection can take it before it fires, so
+  // a composite of it never aborts and the read runs as long as the fetch
+  // does. Seen on Node 20 under a full test run, where this bound took 3 s.
+  const bound = new AbortController();
+  const clock = setTimeout(
+    () => bound.abort(new DOMException('reconciliation deadline', 'TimeoutError')),
+    RECONCILE_MS,
+  );
   const signal = AbortSignal.any([
-    AbortSignal.timeout(RECONCILE_MS),
+    bound.signal,
     ...(cancel ? [cancel] : []),
     ...(deadline ? [deadline] : []),
   ]);
@@ -160,6 +170,7 @@ async function reconcile(
       signal.removeEventListener('abort', end);
     }
   }
+  clearTimeout(clock);
   if (!('windows_now' in state) || !('computer_now' in state)) {
     state.reconciliation_note = reconciled(state).trim();
   }

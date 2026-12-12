@@ -1,6 +1,13 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { ConflictError, reasonKind } from '../errors.js';
+import {
+  APIError,
+  ConflictError,
+  OriginUnreachableError,
+  OversizedBodyError,
+  reasonKind,
+  UnreadableBodyError,
+} from '../errors.js';
 import {
   apiErrorMessage,
   failed,
@@ -12,6 +19,7 @@ import {
   MAX_INLINE_IMAGE_BYTES,
   refused,
   said,
+  unavailableAdvice,
 } from '../format.js';
 import * as P from '../paths.js';
 import type { Registrar } from './types.js';
@@ -300,6 +308,245 @@ const shapeNote = (width: number | undefined, s: Shape): string | undefined => {
   return `(the region ${at} of the screen, scaled by ${f}: to click on something in this picture, divide its position by ${f}, then add ${r.x} to x and ${r.y} to y)`;
 };
 
+/** The longest settle the screen after an action may ask for, in milliseconds. */
+export const MAX_SETTLE_MS = 5000;
+/** The platform's settle when none is given, in milliseconds. */
+const DEFAULT_SETTLE_MS = 700;
+
+/**
+ * `screenshot` and its options, on the input tools whose action can be sent as
+ * a batch of one (OPL-7285): the platform answers a batch with the screen after
+ * it, so a model that acts and then looks makes one call instead of two.
+ *
+ * The picture options are the screenshot tool's, with the same bounds, under a
+ * `screenshot_` prefix: on a tool that also scrolls or types, a bare `format`
+ * or `scale` would read as being about the action.
+ *
+ * `limit` is the tool's own condition, when it has one: the batch speaks a
+ * narrower vocabulary than a single action, so a click needs its point.
+ */
+const afterArgs = (limit?: string) => ({
+  screenshot: z
+    .boolean()
+    .default(false)
+    .describe(
+      `Act and look in one call: answer with a fresh picture of the screen after the action, as image content the way the screenshot tool returns one, taken about 0.7 s after the action (settle_ms). It saves the separate screenshot call and costs what the action and a screenshot cost apart. If the picture cannot be taken the action still happened, and the answer says why.${limit ? ` ${limit}` : ''}`,
+    ),
+  settle_ms: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_SETTLE_MS)
+    .optional()
+    .describe(
+      `With screenshot: true, how long to wait after the action before the picture, in milliseconds: 0 to ${MAX_SETTLE_MS}, ${DEFAULT_SETTLE_MS} when not given. A slow application may need longer; a picture taken before it reacted shows the screen as it was.`,
+    ),
+  screenshot_width: z
+    .number()
+    .int()
+    .min(64)
+    .max(3840)
+    .optional()
+    .describe(
+      "With screenshot: true, the screenshot tool's width: scale the picture down to this width. Click coordinates stay the full-size ones. Not with screenshot_scale.",
+    ),
+  screenshot_scale: z
+    .number()
+    .gt(0)
+    .max(1)
+    .optional()
+    .describe(
+      "With screenshot: true, the screenshot tool's scale: shrink the picture by this factor, greater than 0 and at most 1. Divide a position in it by this before clicking there. Not with screenshot_width.",
+    ),
+  screenshot_format: z
+    .enum(['png', 'jpeg'])
+    .optional()
+    .describe(
+      "With screenshot: true, the screenshot tool's format: png (the default) or jpeg (the default with screenshot_width).",
+    ),
+  screenshot_quality: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe(
+      "With screenshot: true, the screenshot tool's quality: JPEG quality, 1 to 100. A JPEG only: pass screenshot_format: jpeg with it.",
+    ),
+});
+
+/** What {@link afterArgs} hands a tool. */
+type After = {
+  screenshot: boolean;
+  settle_ms?: number;
+  screenshot_width?: number;
+  screenshot_scale?: number;
+  screenshot_format?: 'png' | 'jpeg';
+  screenshot_quality?: number;
+};
+
+/**
+ * The query the screen after an action is asked with, or the refusal for
+ * options that cannot mean anything — made here, as the screenshot tool makes
+ * its own, so the answer names this tool's parameters and nothing is sent.
+ *
+ * Options without the flag are refused rather than ignored: a picture asked for
+ * in every way but the one that asks for it is a call that meant to look.
+ */
+function afterQuery(
+  a: After,
+): { query: Record<string, string | number | undefined> } | { refusal: string } {
+  const options = [
+    a.settle_ms !== undefined && 'settle_ms',
+    a.screenshot_width !== undefined && 'screenshot_width',
+    a.screenshot_scale !== undefined && 'screenshot_scale',
+    a.screenshot_format !== undefined && 'screenshot_format',
+    a.screenshot_quality !== undefined && 'screenshot_quality',
+  ].filter((v): v is string => typeof v === 'string');
+  if (!a.screenshot) {
+    return {
+      refusal: `${options.join(', ')} ${options.length === 1 ? 'applies' : 'apply'} only with screenshot: true. Add screenshot: true to have the answer carry the screen after the action, or leave ${options.length === 1 ? 'it' : 'them'} out. Nothing was sent.`,
+    };
+  }
+  if (a.screenshot_width !== undefined && a.screenshot_scale !== undefined) {
+    return {
+      refusal:
+        'Give screenshot_width or screenshot_scale, not both: each sets the size of the picture. Nothing was sent.',
+    };
+  }
+  const format = a.screenshot_format ?? (a.screenshot_width === undefined ? 'png' : 'jpeg');
+  if (a.screenshot_quality !== undefined && format === 'png') {
+    return {
+      refusal:
+        'screenshot_quality applies to a JPEG only, and this picture would be a PNG. Add screenshot_format: jpeg (or drop screenshot_quality). Nothing was sent.',
+    };
+  }
+  return {
+    query: {
+      screenshot: '1',
+      settle_ms: a.settle_ms,
+      w: a.screenshot_width,
+      scale: a.screenshot_scale,
+      format: a.screenshot_format,
+      quality: a.screenshot_quality,
+    },
+  };
+}
+
+/** Whether any of {@link afterArgs} was given, so a tool knows to take that path. */
+const afterAsked = (a: After): boolean =>
+  a.screenshot ||
+  a.settle_ms !== undefined ||
+  a.screenshot_width !== undefined ||
+  a.screenshot_scale !== undefined ||
+  a.screenshot_format !== undefined ||
+  a.screenshot_quality !== undefined;
+
+/**
+ * An input action in the vocabulary a batch takes, or why this one has no
+ * spelling there.
+ *
+ * The platform answers with the screen only on a batch, and a batch holds only
+ * the OpenAI computer-use actions: a click needs its point, there is no triple
+ * click and no held key, and a scroll is a distance at a point. So each tool
+ * that offers `screenshot` says here how its action is spelt in a batch, and a
+ * combination with no spelling is refused before anything is sent, naming what
+ * to change. Nothing is approximated: a batch that does something other than
+ * the call asked for would be a worse answer than a refusal.
+ */
+type Batched = { action: Record<string, unknown> } | { refusal: string };
+
+const noSpelling = (what: string): Batched => ({
+  refusal: `screenshot: true sends the action as a batch of one, and ${what} Or leave screenshot out and take a screenshot after the action. Nothing was sent.`,
+});
+
+/** The held keys, as a batch action spells them: left out when there are none. */
+const heldKeys = (mods: string[] | undefined) => (mods?.length ? { keys: mods } : {});
+
+/**
+ * The platform's answer to a batch that began, told apart from a refusal
+ * before anything ran by any field only such an answer has. Generous on
+ * purpose: an answer that is a batch's in part is still evidence the action
+ * may have run, and is never to be read as a refusal that is safe to resend.
+ */
+const isBatchAnswer = (body: unknown): body is Record<string, unknown> => {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const b = body as Record<string, unknown>;
+  return ['completed', 'failed_index', 'results', 'screenshot', 'screenshot_error'].some(
+    (field) => field in b,
+  );
+};
+
+/**
+ * Strict base64: what the platform sends, and nothing a lenient decoder would
+ * guess at. A single character class and a length check rather than a pattern
+ * of groups, which V8 matches by recursion and which overflows the stack on a
+ * picture of a few megabytes.
+ */
+const isBase64 = (data: string): boolean =>
+  data.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(data);
+
+/** The capture name the screenshot tool takes back, and nothing else. */
+const CAPTURE_NAME = /^[a-f0-9]{16}$/;
+
+function captureSizeOf(value: unknown): { width: number; height: number } | undefined {
+  if (typeof value !== 'string' || !/^[1-9]\d{0,8}x[1-9]\d{0,8}$/.test(value)) return undefined;
+  const [width, height] = value.split('x').map(Number);
+  return { width, height };
+}
+
+/**
+ * The picture in a batch answer, read, or the sentence saying why there is
+ * none. Every check the screenshot tool makes on its bytes is made here too:
+ * a raster type it may hand over, real base64, not empty, and no larger than
+ * the inline limit.
+ */
+function batchPicture(body: Record<string, unknown>):
+  | {
+      bytes: Uint8Array;
+      mediaType: string;
+      capture?: string;
+      captureSize?: { width: number; height: number };
+    }
+  | { missing: string } {
+  const shot = body.screenshot;
+  if (shot === undefined || shot === null) {
+    const why =
+      typeof body.screenshot_error === 'string' && body.screenshot_error.trim()
+        ? body.screenshot_error
+        : 'the answer carried no picture and did not say why';
+    return { missing: `The screen after it could not be taken (${why}).` };
+  }
+  if (typeof shot !== 'object' || Array.isArray(shot)) {
+    return { missing: 'The picture in the answer could not be read.' };
+  }
+  const { media_type, data, capture, capture_size } = shot as Record<string, unknown>;
+  if (typeof media_type !== 'string' || !isInlineImage(media_type)) {
+    return {
+      missing: `The picture in the answer is typed ${typeof media_type === 'string' ? media_type : 'nothing'}, not one of the image types this can hand over (${[...INLINE_IMAGE_TYPES].join(', ')}), so it was not returned.`,
+    };
+  }
+  if (typeof data !== 'string' || !isBase64(data)) {
+    return { missing: 'The picture in the answer is not valid base64, so it was not returned.' };
+  }
+  const size = (data.length / 4) * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0);
+  if (size === 0) {
+    return { missing: 'The picture in the answer is empty, so nothing was returned as one.' };
+  }
+  if (size > MAX_INLINE_IMAGE_BYTES) {
+    return {
+      missing: `The picture is ${size} bytes, over the ${MAX_INLINE_IMAGE_BYTES}-byte inline limit. An image cannot be truncated, so it was not returned. Ask for a smaller one next time — screenshot_width (e.g. 1280), screenshot_scale (e.g. 0.5) or screenshot_format: jpeg — or take a screenshot with a width, a scale or a region now.`,
+    };
+  }
+  const named = typeof capture === 'string' && CAPTURE_NAME.test(capture) ? capture : undefined;
+  return {
+    bytes: Buffer.from(data, 'base64'),
+    mediaType: media_type,
+    capture: named,
+    captureSize: captureSizeOf(capture_size),
+  };
+}
+
 /**
  * The pixel size a JPEG declares in its start-of-frame header, or undefined
  * when none can be read. Walks the marker segments rather than trusting a
@@ -391,6 +638,194 @@ export const registerInput: Registrar = (server, session) => {
       return said(line);
     }
     return withContext(line, await postForContext(computerId, body, signal));
+  };
+
+  /**
+   * What a live picture's coordinates mean: its capture name and size, and how
+   * a shaped one maps back to the screen. One renderer for the screenshot tool
+   * and the picture an input action answers with, so the two say it alike.
+   */
+  const pictureNote = (
+    id: string,
+    capture: string | undefined,
+    captureSize: { width: number; height: number } | undefined,
+    width: number | undefined,
+    shape: Shape,
+  ): string | undefined => {
+    const shaped = shapeNote(width, shape);
+    // The response knows this capture's actual geometry. Fall back to the
+    // computer record only for older responses and only for the bound
+    // computer: session.screen belongs to that machine, not an explicit id.
+    const screen = captureSize
+      ? `Capture size is ${captureSize.width}x${captureSize.height} pixels before cropping or scaling.`
+      : capture
+        ? "Original capture size is unavailable. Take a new screenshot before measuring a region; the computer record does not establish this image's dimensions."
+        : id === session.current && session.screen
+          ? `Screen is ${session.screen}.`
+          : '';
+    const named =
+      capture && captureSize
+        ? `Capture: ${capture}. Reuse this name as capture to crop this same frame.`
+        : '';
+    return [named, screen, shaped].filter(Boolean).join(' ') || undefined;
+  };
+
+  /**
+   * `result` with the screen after the action added: the picture as image
+   * content, with the screenshot tool's note, or the sentence saying why there
+   * is none. `done` says whether the action is known to have happened, which
+   * decides how a missing picture is put.
+   */
+  const withPicture = (
+    result: CallToolResult,
+    body: Record<string, unknown>,
+    id: string,
+    a: After,
+    done: boolean,
+  ): CallToolResult => {
+    const picture = batchPicture(body);
+    if ('missing' in picture) {
+      const next = done
+        ? 'The action happened all the same; take a screenshot to see the result.'
+        : 'Take a screenshot to see where things stand.';
+      return {
+        ...result,
+        content: [...result.content, { type: 'text', text: `${picture.missing} ${next}` }],
+      };
+    }
+    const settle = a.settle_ms ?? DEFAULT_SETTLE_MS;
+    const note = pictureNote(id, picture.capture, picture.captureSize, a.screenshot_width, {
+      scale: a.screenshot_scale,
+      format: a.screenshot_format,
+      quality: a.screenshot_quality,
+    });
+    const shown = image(
+      picture.bytes,
+      picture.mediaType,
+      `The screen ${settle} ms after the action${done ? '' : ' stopped'}:${note ? ` ${note}` : ''}`,
+    );
+    return { ...result, content: [...result.content, ...shown.content] };
+  };
+
+  /**
+   * Send the action `spelt` gives as a batch of one with `?screenshot=1`, and
+   * say what `lineFor` makes of the action's own result, with the screen after
+   * it. The options are checked before the spelling, and both before anything
+   * is sent.
+   *
+   * Sent once, and never again from here: a refusal or a lost answer is
+   * reported, not retried, since an action that may have landed must not land
+   * twice. A batch that stopped part way is answered at the failure's status
+   * with the batch's own result, and that is the one refusal reported here
+   * rather than left to `guarded`: the action may have partly happened, and the
+   * picture it carries is the quickest way to see whether it did. Every other
+   * refusal (an option the platform refuses, a computer that cannot do it, a
+   * platform that does not know the option) is the platform's to word, as it
+   * is for every other call.
+   */
+  const actAndLook = async (
+    computerId: string | undefined,
+    spelt: () => Batched,
+    a: After,
+    context: boolean,
+    signal: AbortSignal | undefined,
+    lineFor: (first: Record<string, unknown> | undefined) => string,
+  ): Promise<CallToolResult> => {
+    const asked = afterQuery(a);
+    if ('refusal' in asked) return refused(asked.refusal);
+    const batched = spelt();
+    if ('refusal' in batched) return refused(batched.refusal);
+    const action = batched.action;
+    const id = session.resolve(computerId);
+    let answer: unknown;
+    try {
+      // `send`, not `json`: an empty or `null` answer is not a decoding
+      // failure here but an answer that confirms nothing, and is said so below.
+      answer = await session.api.with(signal).send<unknown>('POST', P.computerAction(id, 'input'), {
+        body: [action],
+        query: { ...(context ? { context: '1' } : {}), ...asked.query },
+      });
+    } catch (err) {
+      // An answer that came back and could not be read: the action was sent,
+      // so its outcome is unknown, which is what the model needs to hear. The
+      // body is not quoted.
+      if (err instanceof UnreadableBodyError || err instanceof OversizedBodyError) {
+        const what = err instanceof UnreadableBodyError ? err.withoutExcerpt : err.message;
+        return refused(
+          `${what}. The action was sent before that answer came back, so whether it happened is unknown: look before sending it again.`,
+        );
+      }
+      if (!(err instanceof APIError)) throw err;
+      if (!isBatchAnswer(err.body)) {
+        // A server-side failure whose answer is not a batch's — one whose body
+        // broke off or was not the platform's, from a proxy in between — says
+        // nothing of how far the action got. Said so, rather than left as a
+        // bare status. Not where the answer itself says: an origin that was
+        // never reached started nothing, and a 503's own advice already says
+        // a change may or may not have happened.
+        if (
+          err.status >= 500 &&
+          !(err instanceof OriginUnreachableError) &&
+          unavailableAdvice(err) === undefined
+        ) {
+          return failed(
+            err,
+            true,
+            'the action was sent, and this answer does not say how far it got: it may have happened in full, in part or not at all. Look before sending it again',
+          );
+        }
+        throw err;
+      }
+      // A batch that stopped part way. Its own advice, in place of the advice
+      // for the status or the platform's word: a stopped batch may carry a
+      // word that clears (`contention`), and "worth sending again" about an
+      // action that may have partly happened is how it lands twice.
+      const result = failed(
+        err,
+        true,
+        'this tool sent its action as a batch of one, so the action the sentence counts as 0 is this one. It stopped part way and may have partly happened: look before sending it again, and never send it again blind',
+      );
+      return withPicture(result, err.body, id, a, false);
+    }
+    const body: Record<string, unknown> =
+      answer && typeof answer === 'object' && !Array.isArray(answer)
+        ? (answer as Record<string, unknown>)
+        : {};
+    const first =
+      Array.isArray(body.results) && body.results[0] && typeof body.results[0] === 'object'
+        ? (body.results[0] as Record<string, unknown>)
+        : undefined;
+    // A success status answers a batch that finished. One that says otherwise
+    // is reported as the failure it says it is, not as the success its status
+    // claims, and not as nothing having happened either.
+    if (body.ok === false) {
+      const why = typeof body.error === 'string' && body.error.trim() ? body.error : undefined;
+      return withPicture(
+        refused(
+          `The platform answered that the action did not finish${why ? `: ${why}` : '.'} It may have partly happened: look before sending it again.`,
+        ),
+        body,
+        id,
+        a,
+        false,
+      );
+    }
+    // And a success that does not say the one action completed is not taken
+    // as one: an empty or malformed answer is no evidence the action landed,
+    // and a model told it did goes on from a screen that never changed.
+    if (body.ok !== true || body.completed !== 1) {
+      return withPicture(
+        refused(
+          'The platform answered without confirming that the action completed, so whether it happened is unknown. Look before sending it again.',
+        ),
+        body,
+        id,
+        a,
+        false,
+      );
+    }
+    const line = lineFor(first);
+    return withPicture(context ? withContext(line, body) : said(line), body, id, a, true);
   };
 
   server.registerTool(
@@ -602,25 +1037,10 @@ export const registerInput: Registrar = (server, session) => {
             `A SAVED FRAME of suspended computer ${id}${size ? `, ${size.width}x${size.height} pixels` : ''}: the screen as it was when it suspended, not the live screen, and not in the coordinates click takes. start_computer resumes it; screenshot again after that before pointing at anything.`,
           );
         }
-        const shaped = shapeNote(width, shape);
-        // The response knows this capture's actual geometry. Fall back to the
-        // computer record only for older responses and only for the bound
-        // computer: session.screen belongs to that machine, not an explicit id.
-        const screen = shot.captureSize
-          ? `Capture size is ${shot.captureSize.width}x${shot.captureSize.height} pixels before cropping or scaling.`
-          : shot.capture
-            ? "Original capture size is unavailable. Take a new screenshot before measuring a region; the computer record does not establish this image's dimensions."
-            : id === session.current && session.screen
-              ? `Screen is ${session.screen}.`
-              : '';
-        const named =
-          shot.capture && shot.captureSize
-            ? `Capture: ${shot.capture}. Reuse this name as capture to crop this same frame.`
-            : '';
         return image(
           shot.bytes,
           shot.contentType,
-          [named, screen, shaped].filter(Boolean).join(' ') || undefined,
+          pictureNote(id, shot.capture, shot.captureSize, width, shape),
         );
       }),
   );
@@ -630,7 +1050,7 @@ export const registerInput: Registrar = (server, session) => {
     {
       title: 'Click',
       description:
-        'Click the mouse. Left button once by default. Take a screenshot afterwards to see what happened — the desktop does not report back on its own.',
+        'Click the mouse. Left button once by default. The desktop does not report back on its own: look afterwards to see what happened — with screenshot: true to act and look in one call (the picture is taken about 0.7 s after the click), or with a screenshot.',
       inputSchema: {
         ...idArg,
         ...point,
@@ -646,14 +1066,27 @@ export const registerInput: Registrar = (server, session) => {
           ),
         ...contextArg,
         modifiers,
+        ...afterArgs(
+          'Needs x and y, and a single click of any button or a left double click: other counts are refused with it.',
+        ),
       },
     },
-    ({ computer_id, x, y, button, count, context, modifiers: mods }, extra) =>
+    ({ computer_id, x, y, button, count, context, modifiers: mods, ...after }, extra) =>
       guarded(async () => {
         const { action, repeat } = clickAction(button, count);
         const body = P.clickBody(action, x, y, mods ?? [], repeat);
         const where = x === undefined ? 'where the pointer was' : `at ${x},${y}`;
         const did = repeat === undefined ? action : `${action} x${repeat}`;
+        if (afterAsked(after)) {
+          return actAndLook(
+            computer_id,
+            () => clickBatched(button, count, x, y, mods),
+            after,
+            context,
+            extra.signal,
+            () => `${did} ${where}.`,
+          );
+        }
         if (!context) {
           await post(computer_id, body, extra.signal);
           return said(`${did} ${where}. Screenshot to see the result.`);
@@ -670,7 +1103,7 @@ export const registerInput: Registrar = (server, session) => {
     {
       title: 'Type text',
       description:
-        'Type a string into whatever has keyboard focus: literal text, 1 to 400 characters. For Enter, Tab or a shortcut, use press_key. Plain ASCII is typed as US-layout key events, about 12 ms a character, so 400 characters take about five seconds. Text containing any other character — accents, CJK, emoji — is typed WHOLE and in order by one guest helper: its ASCII as the same key presses and the rest by GTK Unicode composition. That works in Chromium (GTK3) and Xfce Terminal on a Linux X11 desktop; Firefox, GTK4 apps, native Wayland apps and Windows are unsupported for non-ASCII text, and such text is checked and refused before any key is pressed. Tab and newline are sent as keys and CRLF as one Return; a bare CR and other control characters are refused. The answer says which way it was typed. It confirms the keys were sent, not that the application accepted them: check with a screenshot before relying on it. For longer text, or non-ASCII text in an application this cannot type into, paste_text puts it on the clipboard and pastes it in one step.',
+        'Type a string into whatever has keyboard focus: literal text, 1 to 400 characters. For Enter, Tab or a shortcut, use press_key. Plain ASCII is typed as US-layout key events, about 12 ms a character, so 400 characters take about five seconds. Text containing any other character — accents, CJK, emoji — is typed WHOLE and in order by one guest helper: its ASCII as the same key presses and the rest by GTK Unicode composition. That works in Chromium (GTK3) and Xfce Terminal on a Linux X11 desktop; Firefox, GTK4 apps, native Wayland apps and Windows are unsupported for non-ASCII text, and such text is checked and refused before any key is pressed. Tab and newline are sent as keys and CRLF as one Return; a bare CR and other control characters are refused. The answer says which way it was typed. It confirms the keys were sent, not that the application accepted them: look before relying on it — screenshot: true acts and looks in one call (the picture is taken about 0.7 s after the typing ends), or take a screenshot. For longer text, or non-ASCII text in an application this cannot type into, paste_text puts it on the clipboard and pastes it in one step.',
       inputSchema: {
         ...idArg,
         text: z
@@ -683,14 +1116,12 @@ export const registerInput: Registrar = (server, session) => {
             `The characters to type, at most ${TYPE_TEXT_MAX_CHARS}. Longer text goes in several calls, or through write_file or write_clipboard.`,
           ),
         ...contextArg,
+        ...afterArgs(),
       },
     },
-    ({ computer_id, text, context }, extra) =>
+    ({ computer_id, text, context, ...after }, extra) =>
       guarded(async () => {
         const body = P.typeBody(text);
-        const answer = context
-          ? await postForContext(computer_id, body, extra.signal)
-          : await post(computer_id, body, extra.signal);
         // Code points, not `.length`. A string's length is its UTF-16 code
         // units, so an emoji is two and "Typed 2 character(s)" is a number this
         // server made up about a single keystroke's worth of text — a number a
@@ -701,16 +1132,32 @@ export const registerInput: Registrar = (server, session) => {
         const typed = [...text].length;
         // How it was typed (OPL-4996), when the platform said so in a word this
         // version knows. An unknown word, or none, says nothing rather than
-        // being guessed at.
-        const mechanism =
-          answer && typeof answer === 'object'
-            ? (answer as { mechanism?: unknown }).mechanism
-            : undefined;
-        const how =
-          typeof mechanism === 'string' && Object.hasOwn(TYPE_MECHANISMS, mechanism)
-            ? ` ${TYPE_MECHANISMS[mechanism as keyof typeof TYPE_MECHANISMS]}`
-            : '';
-        const line = `Typed ${typed} character(s)${how}. That confirms the keys were sent, not that the application accepted the text: check with a screenshot before relying on it.`;
+        // being guessed at. A batch says it in the action's own result.
+        const typedLine = (answer: unknown, look: string) => {
+          const mechanism =
+            answer && typeof answer === 'object'
+              ? (answer as { mechanism?: unknown }).mechanism
+              : undefined;
+          const how =
+            typeof mechanism === 'string' && Object.hasOwn(TYPE_MECHANISMS, mechanism)
+              ? ` ${TYPE_MECHANISMS[mechanism as keyof typeof TYPE_MECHANISMS]}`
+              : '';
+          return `Typed ${typed} character(s)${how}. That confirms the keys were sent, not that the application accepted the text: ${look}`;
+        };
+        if (afterAsked(after)) {
+          return actAndLook(
+            computer_id,
+            () => ({ action: { type: 'type', text } }),
+            after,
+            context,
+            extra.signal,
+            (first) => typedLine(first, 'check the picture before relying on it.'),
+          );
+        }
+        const answer = context
+          ? await postForContext(computer_id, body, extra.signal)
+          : await post(computer_id, body, extra.signal);
+        const line = typedLine(answer, 'check with a screenshot before relying on it.');
         return context
           ? withContext(line, answer as Record<string, unknown> | undefined)
           : said(line);
@@ -754,7 +1201,7 @@ export const registerInput: Registrar = (server, session) => {
     {
       title: 'Press a key or a chord',
       description:
-        'Press named keys — "Return", "Tab", "Escape", "Page_Down", or a chord like ["ctrl","c"]. X keysym names, so "Return" rather than "Enter".',
+        'Press named keys — "Return", "Tab", "Escape", "Page_Down", or a chord like ["ctrl","c"]. X keysym names, so "Return" rather than "Enter". screenshot: true acts and looks in one call: the picture is taken about 0.7 s after the keys.',
       inputSchema: {
         ...idArg,
         keys: z
@@ -768,20 +1215,35 @@ export const registerInput: Registrar = (server, session) => {
           .optional()
           .describe('Hold the keys down this long instead of tapping them. Capped at 30s.'),
         ...contextArg,
+        ...afterArgs('Not with hold_seconds: a held key is refused with it.'),
       },
     },
-    ({ computer_id, keys, hold_seconds, context }, extra) =>
-      guarded(() =>
-        act(
+    ({ computer_id, keys, hold_seconds, context, ...after }, extra) =>
+      guarded(() => {
+        const body = P.keyBody(keys, hold_seconds);
+        if (afterAsked(after)) {
+          return actAndLook(
+            computer_id,
+            () =>
+              hold_seconds === undefined
+                ? { action: { type: 'keypress', keys } }
+                : noSpelling('a batch has no held key: leave hold_seconds out to tap the keys.'),
+            after,
+            context,
+            extra.signal,
+            () => `Pressed ${keys.join('+')}.`,
+          );
+        }
+        return act(
           computer_id,
-          P.keyBody(keys, hold_seconds),
+          body,
           context,
           extra.signal,
           hold_seconds
             ? `Held ${keys.join('+')} for ${hold_seconds}s.`
             : `Pressed ${keys.join('+')}.`,
-        ),
-      ),
+        );
+      }),
   );
 
   server.registerTool(
@@ -789,7 +1251,7 @@ export const registerInput: Registrar = (server, session) => {
     {
       title: 'Scroll',
       description:
-        'Turn the wheel. With no coordinate it scrolls whatever is under the pointer; with one it scrolls what is at that point.',
+        'Turn the wheel. With no coordinate it scrolls whatever is under the pointer; with one it scrolls what is at that point. screenshot: true acts and looks in one call: the picture is taken about 0.7 s after the scroll.',
       inputSchema: {
         ...idArg,
         direction: z.enum(P.SCROLL_DIRECTIONS),
@@ -797,18 +1259,27 @@ export const registerInput: Registrar = (server, session) => {
         ...point,
         modifiers,
         ...contextArg,
+        ...afterArgs(
+          'Needs x and y, the point to scroll at; with modifiers, the keys are held while the pointer moves there too.',
+        ),
       },
     },
-    ({ computer_id, direction, amount, x, y, modifiers: mods, context }, extra) =>
-      guarded(() =>
-        act(
-          computer_id,
-          P.scrollBody({ direction, amount, x, y, modifiers: mods }),
-          context,
-          extra.signal,
-          `Scrolled ${direction} by ${amount}.`,
-        ),
-      ),
+    ({ computer_id, direction, amount, x, y, modifiers: mods, context, ...after }, extra) =>
+      guarded(() => {
+        const body = P.scrollBody({ direction, amount, x, y, modifiers: mods });
+        const line = `Scrolled ${direction} by ${amount}.`;
+        if (afterAsked(after)) {
+          return actAndLook(
+            computer_id,
+            () => scrollBatched(direction, amount, x, y, mods),
+            after,
+            context,
+            extra.signal,
+            () => line,
+          );
+        }
+        return act(computer_id, body, context, extra.signal, line);
+      }),
   );
 
   server.registerTool(
@@ -816,7 +1287,7 @@ export const registerInput: Registrar = (server, session) => {
     {
       title: 'Drag',
       description:
-        'Press, move and release as one gesture — for selecting text, moving a file, or dragging a slider. Not the same as two clicks. modifiers holds keys down for the whole gesture, e.g. ["shift"] to extend a selection.',
+        'Press, move and release as one gesture — for selecting text, moving a file, or dragging a slider. Not the same as two clicks. modifiers holds keys down for the whole gesture, e.g. ["shift"] to extend a selection. screenshot: true acts and looks in one call: the picture is taken about 0.7 s after the release.',
       inputSchema: {
         ...idArg,
         to_x: z.number().int(),
@@ -831,20 +1302,42 @@ export const registerInput: Registrar = (server, session) => {
         from_y: z.number().int().optional(),
         modifiers,
         ...contextArg,
+        ...afterArgs(
+          'Needs from_x and from_y: a drag from where the pointer is is refused with it.',
+        ),
       },
     },
-    ({ computer_id, to_x, to_y, from_x, from_y, modifiers: mods, context }, extra) =>
+    ({ computer_id, to_x, to_y, from_x, from_y, modifiers: mods, context, ...after }, extra) =>
       guarded(() => {
         const body = P.dragBody(to_x, to_y, from_x, from_y, mods ?? []);
         const from = from_x === undefined ? 'the pointer' : `${from_x},${from_y}`;
         const held = mods?.length ? ` holding ${mods.join('+')}` : '';
-        return act(
-          computer_id,
-          body,
-          context,
-          extra.signal,
-          `Dragged from ${from} to ${to_x},${to_y}${held}.`,
-        );
+        const line = `Dragged from ${from} to ${to_x},${to_y}${held}.`;
+        if (afterAsked(after)) {
+          return actAndLook(
+            computer_id,
+            () =>
+              from_x === undefined || from_y === undefined
+                ? noSpelling(
+                    'a batch has no drag from "where the pointer is": give from_x and from_y.',
+                  )
+                : {
+                    action: {
+                      type: 'drag',
+                      path: [
+                        { x: from_x, y: from_y },
+                        { x: to_x, y: to_y },
+                      ],
+                      ...heldKeys(mods),
+                    },
+                  },
+            after,
+            context,
+            extra.signal,
+            () => line,
+          );
+        }
+        return act(computer_id, body, context, extra.signal, line);
       }),
   );
 
@@ -852,19 +1345,31 @@ export const registerInput: Registrar = (server, session) => {
     'move_mouse',
     {
       title: 'Move the pointer',
-      description: 'Move the pointer without clicking — for hovering over a menu or a tooltip.',
-      inputSchema: { ...idArg, x: z.number().int(), y: z.number().int(), ...contextArg },
+      description:
+        'Move the pointer without clicking — for hovering over a menu or a tooltip. screenshot: true acts and looks in one call: the picture is taken about 0.7 s after the move, time for a tooltip to show.',
+      inputSchema: {
+        ...idArg,
+        x: z.number().int(),
+        y: z.number().int(),
+        ...contextArg,
+        ...afterArgs(),
+      },
     },
-    ({ computer_id, x, y, context }, extra) =>
-      guarded(() =>
-        act(
-          computer_id,
-          P.pointerBody('mouse_move', x, y),
-          context,
-          extra.signal,
-          `Pointer at ${x},${y}.`,
-        ),
-      ),
+    ({ computer_id, x, y, context, ...after }, extra) =>
+      guarded(() => {
+        const line = `Pointer at ${x},${y}.`;
+        if (afterAsked(after)) {
+          return actAndLook(
+            computer_id,
+            () => ({ action: { type: 'move', x, y } }),
+            after,
+            context,
+            extra.signal,
+            () => line,
+          );
+        }
+        return act(computer_id, P.pointerBody('mouse_move', x, y), context, extra.signal, line);
+      }),
   );
 
   server.registerTool(
@@ -966,4 +1471,70 @@ function clickAction(button: string, count: number): { action: string; repeat?: 
   if (button === 'left' && count === 2) return { action: 'double_click' };
   if (button === 'left' && count === 3) return { action: 'triple_click' };
   return count === 1 ? { action: `${button}_click` } : { action: `${button}_click`, repeat: count };
+}
+
+/**
+ * A click as a batch spells it: a single click of any button (the middle one
+ * is the batch's `wheel`), or a left double click, always at a point. A batch
+ * has no click "where the pointer is" and no other repeat.
+ */
+function clickBatched(
+  button: 'left' | 'right' | 'middle',
+  count: number,
+  x: number | undefined,
+  y: number | undefined,
+  mods: string[] | undefined,
+): Batched {
+  if (x === undefined || y === undefined) {
+    return noSpelling(
+      'a batch has no click "where the pointer is": give x and y (cursor_position says where the pointer was last put).',
+    );
+  }
+  if (count === 1) {
+    return {
+      action: {
+        type: 'click',
+        button: button === 'middle' ? 'wheel' : button,
+        x,
+        y,
+        ...heldKeys(mods),
+      },
+    };
+  }
+  if (button === 'left' && count === 2) {
+    return { action: { type: 'double_click', x, y, ...heldKeys(mods) } };
+  }
+  return noSpelling(
+    `a batch has a single click of any button and a left double click, not ${button === 'left' ? `${count} left clicks` : `${count} ${button} clicks`}.`,
+  );
+}
+
+/**
+ * A scroll as a batch spells it: a distance at a point, a hundred pixels to a
+ * wheel notch, which the platform turns back into exactly `amount` notches.
+ * Down and right are positive.
+ */
+function scrollBatched(
+  direction: P.ScrollDirection,
+  amount: number,
+  x: number | undefined,
+  y: number | undefined,
+  mods: string[] | undefined,
+): Batched {
+  if (x === undefined || y === undefined) {
+    return noSpelling(
+      'a batch has no scroll "where the pointer is": give x and y, the point to scroll at.',
+    );
+  }
+  const pixels = amount * 100;
+  return {
+    action: {
+      type: 'scroll',
+      x,
+      y,
+      scroll_x: direction === 'right' ? pixels : direction === 'left' ? -pixels : 0,
+      scroll_y: direction === 'down' ? pixels : direction === 'up' ? -pixels : 0,
+      ...heldKeys(mods),
+    },
+  };
 }

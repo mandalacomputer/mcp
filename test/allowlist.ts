@@ -689,33 +689,17 @@ export const PARAMETERS: ReadonlyMap<string, readonly string[]> = new Map([
  * would say nothing that route's own line does not.
  */
 export const UNIMPLEMENTED_PARAMETERS: ReadonlySet<string> = new Set([
-  // DECISION (OPL-4396). Raw OpenAI dialect; typed helpers retain their action vocabulary.
-  'POST computers/:id/input  body:type',
-  'POST computers/:id/input  body:path',
-  'POST computers/:id/input  body:scroll_x',
-  'POST computers/:id/input  body:scroll_y',
+  // The OpenAI dialect's `type`, `path`, `scroll_x`, `scroll_y` and `button`
+  // are sent, inside a batch of one, by an input tool asked for the screen
+  // after its action (OPL-7285): a batch takes that dialect only. A single
+  // action keeps this API's own vocabulary.
 
   // DECISION. `keys: ['ctrl', 'c']` is sent instead, as both SDKs send it. The
   // chord-as-one-string form cannot express a key whose own name contains the
   // separator.
   'POST computers/:id/input  body:key',
-  // DECISION. `scroll_direction` is sent instead — `button` is the flat
-  // vocabulary's name for it, and on a route that also accepts a real mouse
-  // button that is a word worth not overloading.
-  'POST computers/:id/input  body:button',
   // DECISION. `amount` is sent instead. Same value, two names.
   'POST computers/:id/input  body:scroll_amount',
-
-  // DECISION (OPL-7059). The screen after a batch, answered in the batch's own
-  // response. The platform takes these on a batch only, and this server sends
-  // no batches (OPL-5905, UNSENT_BODY_FORMS below): each input tool answers one
-  // action, and the screenshot tool is how a model looks after it.
-  'POST computers/:id/input  query:screenshot',
-  'POST computers/:id/input  query:settle_ms',
-  'POST computers/:id/input  query:w',
-  'POST computers/:id/input  query:scale',
-  'POST computers/:id/input  query:format',
-  'POST computers/:id/input  query:quality',
 
   // DECISION (OPL-6085). A history the caller keeps itself. The model calling
   // these tools holds its conversation in its own context, and the place to
@@ -739,14 +723,13 @@ export const UNIMPLEMENTED_PARAMETERS: ReadonlySet<string> = new Set([
  * surface test holds every exercised call to this.
  */
 export const UNSENT_BODY_FORMS: ReadonlyMap<string, 'array'> = new Map([
-  // DECISION (OPL-5905). The OpenAI batch: a top-level JSON array of OpenAI
-  // computer actions, run as one batch and answered once. The input tools
-  // speak the Anthropic action vocabulary, one action per call, so a model
-  // sees each answer before it chooses the next action; a batch would act on
-  // a screen nobody has looked at since its first action. That excludes the
-  // batch `wait_for` check too, which exists only inside a batch: wait_for_event,
-  // wait_for_computer and a screenshot are how a model waits here.
-  ['POST computers/:id/input', 'array'],
+  // None. The input route's batch, a top-level JSON array, was one until
+  // OPL-7285: an input tool asked for the screen after its action now sends
+  // that action as a batch of ONE, the only form the platform answers with a
+  // picture. Still never a batch of several (OPL-5905): each input tool acts
+  // once, so a model sees each answer before it chooses the next action, and a
+  // batch would act on a screen nobody had looked at since its first action.
+  // The surface test holds every batch sent to a single action.
 ]);
 
 export const key = (route: Route) => `${route.method} ${route.pattern}`;

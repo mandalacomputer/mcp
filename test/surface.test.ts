@@ -44,6 +44,17 @@ function parametersOf(call: Recorded): string[] {
   if (call.body && typeof call.body === 'object' && !Array.isArray(call.body)) {
     sent.push(...Object.keys(call.body).map((k) => `body:${k}`));
   }
+  // A batch's fields are its actions' (OPL-7285): the input route documents
+  // them in one table whichever form carries them, so a field sent only inside
+  // a batch is still a field sent, and one the platform does not document is
+  // still caught.
+  if (Array.isArray(call.body)) {
+    for (const item of call.body) {
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        sent.push(...Object.keys(item).map((k) => `body:${k}`));
+      }
+    }
+  }
   return sent;
 }
 
@@ -106,6 +117,25 @@ describe('the surface this server calls', () => {
     expect(sent).toEqual([]);
     // The route is still exercised, so the check above has calls to look at.
     expect(calls.some((call) => patternFor(call.path) === 'computers/:id/input')).toBe(true);
+  });
+
+  it('sends a batch only as one action asking for the screen after it (OPL-7285)', async () => {
+    const calls = (await collectExercises()).flatMap((e) => e.requests);
+    const batches = calls.filter((call) => Array.isArray(call.body));
+    // Exercised, so the checks below have batches to look at.
+    expect(batches.length).toBeGreaterThan(0);
+    for (const call of batches) {
+      expect(patternFor(call.path)).toBe('computers/:id/input');
+      expect((call.body as unknown[]).length).toBe(1);
+      expect(call.query.get('screenshot')).toBe('1');
+    }
+    // And never the other way round: no single action carries the picture's query.
+    for (const call of calls.filter((c) => !Array.isArray(c.body))) {
+      if (patternFor(call.path) !== 'computers/:id/input') continue;
+      for (const name of ['screenshot', 'settle_ms', 'w', 'scale', 'format', 'quality']) {
+        expect(call.query.has(name), name).toBe(false);
+      }
+    }
   });
 
   it('records an undocumented header instead of filtering it out', () => {

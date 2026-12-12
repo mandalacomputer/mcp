@@ -14,6 +14,31 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Added
+
+- `click`, `type_text`, `press_key`, `scroll`, `drag` and `move_mouse` take
+  `screenshot: true` (OPL-7285): act and look in one call. The answer carries
+  a fresh picture of the screen taken about 0.7 s after the action, as image
+  content with the capture name, size and mapping note `screenshot` gives.
+  `settle_ms` (0 to 5000, default 700) changes the wait, and
+  `screenshot_width`, `screenshot_scale`, `screenshot_format` and
+  `screenshot_quality` shape the picture with `screenshot`'s own limits and
+  refusals. The action is sent as a batch of one in the OpenAI action
+  vocabulary, the only form the platform answers with a picture, so a
+  combination that vocabulary cannot spell is refused before anything is sent:
+  a click or a scroll needs `x` and `y`, a drag `from_x` and `from_y`, a click
+  is single or a left double, and `press_key` takes no `hold_seconds`. A
+  picture that cannot be taken (or read, or is over the inline image limit) is
+  reported in its place beside an action that still happened; an action that
+  fails part way is reported as before, with the picture of the screen as it
+  stopped when the platform sends one, and advice to look before sending it
+  again in place of any retry advice; an answer that does not confirm the
+  action completed (empty, unreadable, too large to read, or without one
+  completed action), or a server error whose answer is not the batch's, is
+  an error saying its outcome is unknown, never a success. The options without `screenshot: true` are refused. Without them,
+  nothing a tool sends or answers changes.
+  `paste_text`, `mouse_button`, `wait` and `cursor_position` do not take it.
+
 ### Deprecated
 
 - **A socket credential in the URL's `token` query parameter, on the
@@ -43,6 +68,13 @@ are wording changes, and they are behaviour changes in the way that matters.
     reconnect); from 2027-01-11 that is refused too. Upgrading does not change
     this path. Check before that date that the computers you use report it,
     and contact support about any that do not.
+
+### Fixed
+
+- The windows and computer read that `poll_events` and `wait_for_event` attach
+  after a gap in the event stream is bounded at 2 seconds again on Node 20,
+  where the bound's timer could be collected before it fired and the read then
+  ran as long as the request did.
 
 ## [0.33.0] - 2026-12-12
 

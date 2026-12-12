@@ -11,6 +11,7 @@ import {
   isCreateOnlyUpload,
   MandalaError,
   messageFromBody,
+  OversizedBodyError,
   RangeNotSatisfiableError,
   RedirectError,
   RejectedLocallyError,
@@ -720,7 +721,7 @@ export class Api {
       readTextAtMost(resp, MAX_JSON_BODY_BYTES),
     );
     if (truncated) {
-      throw new MandalaError(
+      throw new OversizedBodyError(
         `${method} ${path} sent more than ${MAX_JSON_BODY_BYTES} bytes of JSON; refusing to buffer the rest`,
       );
     }
