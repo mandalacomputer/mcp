@@ -473,6 +473,46 @@ describe('screenshot after an input action', () => {
       expect(sent).toHaveLength(1);
     });
 
+    it('does not advise sending a stopped batch again, whatever word it carries', async () => {
+      const { res, sent } = await run(
+        'type_text',
+        { text: 'hello', screenshot: true },
+        json(
+          {
+            ok: false,
+            completed: 0,
+            results: [],
+            failed_index: 0,
+            error: 'batch stopped at action 0: the input lane is busy',
+            reason: 'contention',
+            screenshot: { media_type: 'image/png', data: PNG_B64 },
+          },
+          409,
+        ),
+      );
+      expect(res.isError).toBe(true);
+      const text = textOf(res);
+      expect(text).toContain('the input lane is busy');
+      expect(text).toContain('never send it again blind');
+      expect(text).not.toMatch(/worth sending again|works once it finishes|sent again shortly/);
+      expect(imagesOf(res)).toHaveLength(1);
+      expect(sent).toHaveLength(1);
+    });
+
+    it.each([
+      ['an empty body', () => new Response('', { status: 200 })],
+      ['JSON null', () => Response.json(null)],
+      ['a body that is not JSON', () => new Response('<html>proxy error</html>', { status: 200 })],
+    ])('says the outcome is unknown after %s', async (_name, answer) => {
+      const { res, sent } = await run('click', { x: 1, y: 2, screenshot: true }, answer);
+      expect(res.isError).toBe(true);
+      const text = textOf(res);
+      expect(text).toMatch(/whether it happened is unknown/);
+      expect(text).not.toContain('left_click at');
+      expect(text).not.toContain('proxy error');
+      expect(sent).toHaveLength(1);
+    });
+
     it('reports an action that stopped part way with no picture', async () => {
       const { res } = await run(
         'click',

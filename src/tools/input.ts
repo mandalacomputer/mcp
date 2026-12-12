@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { APIError, ConflictError, reasonKind } from '../errors.js';
+import { APIError, ConflictError, reasonKind, UnreadableBodyError } from '../errors.js';
 import {
   apiErrorMessage,
   failed,
@@ -723,25 +723,39 @@ export const registerInput: Registrar = (server, session) => {
     if ('refusal' in batched) return refused(batched.refusal);
     const action = batched.action;
     const id = session.resolve(computerId);
-    let answer: Record<string, unknown>;
+    let answer: unknown;
     try {
-      answer = await session.api
-        .with(signal)
-        .json<Record<string, unknown>>('POST', P.computerAction(id, 'input'), {
-          body: [action],
-          query: { ...(context ? { context: '1' } : {}), ...asked.query },
-        });
-    } catch (err) {
-      if (!(err instanceof APIError) || !isBatchAnswer(err.body)) throw err;
-      const result = failed(err);
-      result.content.push({
-        type: 'text',
-        text: 'This tool sent its action as a batch of one, so the action the sentence above counts as 0 is this one. It may have partly happened: look before sending it again.',
+      // `send`, not `json`: an empty or `null` answer is not a decoding
+      // failure here but an answer that confirms nothing, and is said so below.
+      answer = await session.api.with(signal).send<unknown>('POST', P.computerAction(id, 'input'), {
+        body: [action],
+        query: { ...(context ? { context: '1' } : {}), ...asked.query },
       });
+    } catch (err) {
+      // An answer that came back and could not be read: the action was sent,
+      // so its outcome is unknown, which is what the model needs to hear. The
+      // body is not quoted.
+      if (err instanceof UnreadableBodyError) {
+        return refused(
+          `${err.withoutExcerpt}. The action was sent before that answer came back, so whether it happened is unknown: look before sending it again.`,
+        );
+      }
+      if (!(err instanceof APIError) || !isBatchAnswer(err.body)) throw err;
+      // A batch that stopped part way. Its own advice, in place of the advice
+      // for the status or the platform's word: a stopped batch may carry a
+      // word that clears (`contention`), and "worth sending again" about an
+      // action that may have partly happened is how it lands twice.
+      const result = failed(
+        err,
+        true,
+        'this tool sent its action as a batch of one, so the action the sentence counts as 0 is this one. It stopped part way and may have partly happened: look before sending it again, and never send it again blind',
+      );
       return withPicture(result, err.body, id, a, false);
     }
     const body: Record<string, unknown> =
-      answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : {};
+      answer && typeof answer === 'object' && !Array.isArray(answer)
+        ? (answer as Record<string, unknown>)
+        : {};
     const first =
       Array.isArray(body.results) && body.results[0] && typeof body.results[0] === 'object'
         ? (body.results[0] as Record<string, unknown>)

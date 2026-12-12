@@ -31,9 +31,10 @@ are wording changes, and they are behaviour changes in the way that matters.
   picture that cannot be taken (or read, or is over the inline image limit) is
   reported in its place beside an action that still happened; an action that
   fails part way is reported as before, with the picture of the screen as it
-  stopped when the platform sends one; an answer that does not confirm the
-  action completed is an error saying its outcome is unknown, never a
-  success. The options without `screenshot: true`
+  stopped when the platform sends one, and advice to look before sending it
+  again in place of any retry advice; an answer that does not confirm the
+  action completed (empty, unreadable, or without one completed action) is
+  an error saying its outcome is unknown, never a success. The options without `screenshot: true`
   are refused. Without them, nothing a tool sends or answers changes.
   `paste_text`, `mouse_button`, `wait` and `cursor_position` do not take it.
 
@@ -66,6 +67,13 @@ are wording changes, and they are behaviour changes in the way that matters.
     reconnect); from 2027-01-11 that is refused too. Upgrading does not change
     this path. Check before that date that the computers you use report it,
     and contact support about any that do not.
+
+### Fixed
+
+- The windows and computer read that `poll_events` and `wait_for_event` attach
+  after a gap in the event stream is bounded at 2 seconds again on Node 20,
+  where the bound's timer could be collected before it fired and the read then
+  ran as long as the request did.
 
 ## [0.33.0] - 2026-12-12
 
