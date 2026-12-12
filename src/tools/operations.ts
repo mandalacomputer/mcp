@@ -12,7 +12,15 @@ import {
   resendUnseenByRead,
   trialUnavailable,
 } from '../errors.js';
-import { failed, guarded, operationIdOf, refused, said, unavailableAdvice } from '../format.js';
+import {
+  errorLine,
+  failed,
+  guarded,
+  operationIdOf,
+  refused,
+  said,
+  unavailableAdvice,
+} from '../format.js';
 import * as P from '../paths.js';
 import { type Heartbeat, heartbeat, POLL_MS, pollDelay, sleep } from '../poll.js';
 import { label, metadata, metadataCall } from './directory.js';
@@ -231,7 +239,7 @@ export async function pollOperation(
         continue;
       }
       if (!isTransientForPoll(err)) throw err;
-      blocked = err instanceof Error ? err.message : String(err);
+      blocked = errorLine(err);
       await beat(`${opId} — the platform could not be asked: ${blocked}`);
       await sleep(pollDelay(err), signal);
       continue;

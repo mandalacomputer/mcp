@@ -36,6 +36,13 @@ are wording changes, and they are behaviour changes in the way that matters.
   failure codes, and say a restore the platform accepted early stays running
   until it finishes.
 
+### Fixed
+
+- `wait_for_operation`, and the wait in `restore_snapshot`, no longer repeat
+  part of an error body this server cannot read in their progress messages,
+  log lines or deadline answer while riding out a failed read of the
+  operation. They now say the status and request id instead.
+
 ## [0.32.0] - 2026-12-11
 
 ### Changed

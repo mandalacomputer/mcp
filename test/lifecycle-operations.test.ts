@@ -39,7 +39,8 @@ const data = (result: CallToolResult) => JSON.parse(text(result).split('\n\n').a
 
 /**
  * Answers the requests `match` picks with the next body in turn (the last one
- * forever), and hands every other request to the fake platform.
+ * forever), and hands every other request to the fake platform. A function is
+ * called for a fresh answer each time, since a Response can be read only once.
  */
 function answer(match: (method: string, path: string) => boolean, ...bodies: unknown[]) {
   const record = globalThis.fetch;
@@ -51,6 +52,7 @@ function answer(match: (method: string, path: string) => boolean, ...bodies: unk
     if (!match(method, path)) return record(input as never, init);
     await record(input as never, init);
     const body = bodies[Math.min(served++, bodies.length - 1)];
+    if (typeof body === 'function') return (body as () => Response)();
     return body instanceof Response ? body : Response.json(body);
   }) as typeof fetch;
   return () => served;
@@ -550,4 +552,61 @@ describe('restore_snapshot answered early (OPL-6761)', () => {
     expect(text(result)).toContain('THE RESTORE IS STILL RUNNING');
     // The deadline is an AbortSignal.timeout, which runs on real time.
   }, 15_000);
+});
+
+describe('a wait riding out a failed read of its operation (OPL-6761)', () => {
+  const RAW = 'diagnostic-detail-from-the-body-6761';
+  const broken = () =>
+    new Response(JSON.stringify({ unexpected: { detail: RAW } }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json', 'X-Request-Id': 'req-poll-6761' },
+    });
+
+  /** Calls a tool with progress on, returning the answer, the progress lines and the log lines. */
+  async function watched(name: string, args: Record<string, unknown>) {
+    const connection = await open();
+    const logs = vi.spyOn(connection.server.server, 'sendLoggingMessage');
+    const beats: string[] = [];
+    const result = (await connection.client.callTool({ name, arguments: args }, undefined, {
+      onprogress: (p) => beats.push(String(p.message ?? '')),
+      timeout: 60_000,
+    })) as CallToolResult;
+    const logged = logs.mock.calls.map(([m]) => String((m as { data: unknown }).data));
+    return { result, beats, logged };
+  }
+
+  it('wait_for_operation keeps the raw body out of its progress and its deadline answer', async () => {
+    answer(operationRead, broken);
+    const { result, beats, logged } = await watched('wait_for_operation', {
+      operation_id: OP_ID,
+      timeout_s: 2,
+    });
+    expect(result.isError).toBe(true);
+    expect(beats.length).toBeGreaterThan(0);
+    for (const line of [...beats, ...logged, text(result)]) expect(line).not.toContain(RAW);
+    expect(beats[0]).toContain('HTTP 500');
+    expect(beats[0]).toContain('req-poll-6761');
+    expect(text(result)).toContain('HTTP 500');
+  }, 15_000);
+
+  it('restore_snapshot keeps the raw body out of its progress and its deadline answer', async () => {
+    answer(
+      (m, p) => m === 'POST' && p === '/snapshots/snap-1/restore',
+      new Response(JSON.stringify({ ok: true, operation_id: OP_ID }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json', 'Preference-Applied': 'respond-async' },
+      }),
+    );
+    answer(operationRead, broken);
+    const { result, beats, logged } = await watched('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+      timeout_s: 5,
+    });
+    expect(result.isError).toBe(true);
+    expect(beats.some((b) => b.includes('HTTP 500'))).toBe(true);
+    for (const line of [...beats, ...logged, text(result)]) expect(line).not.toContain(RAW);
+    expect(text(result)).toContain('THE RESTORE IS STILL RUNNING');
+    expect(text(result)).toContain('HTTP 500');
+  }, 20_000);
 });

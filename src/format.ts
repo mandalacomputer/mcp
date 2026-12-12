@@ -203,6 +203,22 @@ export function apiErrorMessage(error: APIError): string {
 }
 
 /**
+ * One line about a failed request, for a wait that rides it out and says so in
+ * its progress and in the answer it gives at its deadline.
+ *
+ * Through {@link apiErrorMessage}, never `err.message`: an error body this
+ * server cannot read leaves a raw prefix of it in the message, and a progress
+ * line or a log line is no place to repeat it. The status and the request id
+ * are kept, being what makes the failure traceable.
+ */
+export function errorLine(err: unknown): string {
+  if (!(err instanceof APIError)) return err instanceof Error ? err.message : String(err);
+  const message = apiErrorMessage(err);
+  const status = message === `HTTP ${err.status}` ? message : `${message} (HTTP ${err.status})`;
+  return err.requestId ? `${status}, request ${err.requestId}` : status;
+}
+
+/**
  * What to tell a model about a `503`, or `undefined` for anything else.
  *
  * Two answers, told apart by the request's method, and the same split
