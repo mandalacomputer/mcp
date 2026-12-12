@@ -400,6 +400,7 @@ describe('restore_snapshot answered early (OPL-6761)', () => {
     const result = await pending;
     expect(result.isError).not.toBe(true);
     expect(text(result)).toContain(`Restored snap-1 (operation ${RESTORE_OP}).`);
+    expect(data(result)).toEqual({ ok: true, operation_id: RESTORE_OP });
     expect(served()).toBe(2);
     const post = platform.calls.find((c) => c.method === 'POST' && c.path.endsWith('/restore'));
     expect(post?.headers.prefer).toBe('respond-async');
@@ -490,6 +491,47 @@ describe('restore_snapshot answered early (OPL-6761)', () => {
     });
     expect(result.isError).toBe(true);
     expect(text(result)).toContain('THE RESTORE IS RUNNING');
+  });
+
+  it('answers a restore that succeeded after a 202 exactly as one answered 200', async () => {
+    answer(restorePost, { ok: true, operation_id: RESTORE_OP });
+    const direct = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    platform.restore();
+    platform = installFakePlatform();
+    answer(restorePost, accepted());
+    answer(operationRead, restoreOp);
+    const waited = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(waited.isError).not.toBe(true);
+    expect(waited.content).toEqual(direct.content);
+  });
+
+  it('reports a failed read of the operation through the shared error wording', async () => {
+    answer(restorePost, accepted());
+    const raw = '{"unexpected":"shape","detail":"x"}';
+    answer(
+      operationRead,
+      new Response(raw, {
+        status: 422,
+        headers: { 'Content-Type': 'application/json', 'X-Request-Id': 'req-6761' },
+      }),
+    );
+    const result = await (await open()).call('restore_snapshot', {
+      snapshot_id: 'snap-1',
+      confirm: true,
+    });
+    expect(result.isError).toBe(true);
+    const said = text(result);
+    expect(said).not.toContain('"unexpected"');
+    expect(said).toContain('HTTP 422');
+    expect(said).toContain('req-6761');
+    expect(said).toContain("THE RESTORE'S OUTCOME IS UNCONFIRMED");
+    expect(said).toContain(RESTORE_OP);
   });
 
   it('hands back at its deadline, saying the restore is still running', async () => {

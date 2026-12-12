@@ -4,6 +4,7 @@ import { idempotencyHeaders, idempotencyKeyFor } from '../api.js';
 import { CancelledError, ConflictError, isTransientForPoll, NotFoundError } from '../errors.js';
 import {
   describe,
+  failed,
   guarded,
   incompleteWarning,
   json,
@@ -757,16 +758,29 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
               describe: (o) => `Restoring ${snapshot_id} — operation ${op} is ${o.state}.`,
             });
           } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
-            return refused(
-              `${message}\n\nTHE RESTORE MAY STILL BE RUNNING — this was the wait on it failing, not ` +
-                `the restore. ${byHand}`,
-              res,
-            );
+            // The shared formatter, not `err.message`: it keeps the status and
+            // request metadata, and never repeats a raw body it cannot read.
+            // The step it advises on is the read of the operation, which is
+            // why the platform's reason advice is left out.
+            const result = failed(err, false);
+            const [first, ...rest] = result.content;
+            const note =
+              `THE RESTORE'S OUTCOME IS UNCONFIRMED — reading its operation ${op} failed, not the ` +
+              `restore, which may still be running. ${byHand}`;
+            return {
+              ...result,
+              content:
+                first?.type === 'text'
+                  ? [{ ...first, text: `${first.text}\n\n${note}` }, ...rest]
+                  : [{ type: 'text', text: note }, ...result.content],
+            };
           }
           switch (end.kind) {
+            // The same answer, text and acknowledgement, a platform that
+            // finished before answering gives: whether it answered early is
+            // not the caller's concern once the restore has succeeded.
             case 'succeeded':
-              return said(`Restored ${snapshot_id} (operation ${op}).`, end.op);
+              return said(`Restored ${snapshot_id}${operationClause(res)}.`, res);
             case 'failed': {
               const why = end.op.error
                 ? `${end.op.error.code}: ${end.op.error.message}`
