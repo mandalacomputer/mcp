@@ -33,6 +33,15 @@ export class UnreadableBodyError extends MandalaError {
   }
 }
 
+/**
+ * A success answer too large to read whole, refused rather than buffered.
+ *
+ * Its own class because the request it answers was received and acted on: a
+ * caller reporting a change it made has to say the outcome is unknown, which
+ * a plain error does not tell it.
+ */
+export class OversizedBodyError extends MandalaError {}
+
 /** Optional diagnostics supplied by an HTTP response; never permission to replay a request. */
 export interface APIErrorMetadata {
   requestId?: string;

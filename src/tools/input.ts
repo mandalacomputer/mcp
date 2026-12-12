@@ -1,6 +1,12 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { APIError, ConflictError, reasonKind, UnreadableBodyError } from '../errors.js';
+import {
+  APIError,
+  ConflictError,
+  OversizedBodyError,
+  reasonKind,
+  UnreadableBodyError,
+} from '../errors.js';
 import {
   apiErrorMessage,
   failed,
@@ -455,13 +461,19 @@ const noSpelling = (what: string): Batched => ({
 /** The held keys, as a batch action spells them: left out when there are none. */
 const heldKeys = (mods: string[] | undefined) => (mods?.length ? { keys: mods } : {});
 
-/** The platform's batch answer, told apart from an ordinary refusal by its fields. */
-const isBatchAnswer = (body: unknown): body is Record<string, unknown> =>
-  !!body &&
-  typeof body === 'object' &&
-  !Array.isArray(body) &&
-  typeof (body as Record<string, unknown>).completed === 'number' &&
-  Array.isArray((body as Record<string, unknown>).results);
+/**
+ * The platform's answer to a batch that began, told apart from a refusal
+ * before anything ran by any field only such an answer has. Generous on
+ * purpose: an answer that is a batch's in part is still evidence the action
+ * may have run, and is never to be read as a refusal that is safe to resend.
+ */
+const isBatchAnswer = (body: unknown): body is Record<string, unknown> => {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
+  const b = body as Record<string, unknown>;
+  return ['completed', 'failed_index', 'results', 'screenshot', 'screenshot_error'].some(
+    (field) => field in b,
+  );
+};
 
 /**
  * Strict base64: what the platform sends, and nothing a lenient decoder would
@@ -735,9 +747,10 @@ export const registerInput: Registrar = (server, session) => {
       // An answer that came back and could not be read: the action was sent,
       // so its outcome is unknown, which is what the model needs to hear. The
       // body is not quoted.
-      if (err instanceof UnreadableBodyError) {
+      if (err instanceof UnreadableBodyError || err instanceof OversizedBodyError) {
+        const what = err instanceof UnreadableBodyError ? err.withoutExcerpt : err.message;
         return refused(
-          `${err.withoutExcerpt}. The action was sent before that answer came back, so whether it happened is unknown: look before sending it again.`,
+          `${what}. The action was sent before that answer came back, so whether it happened is unknown: look before sending it again.`,
         );
       }
       if (!(err instanceof APIError) || !isBatchAnswer(err.body)) throw err;

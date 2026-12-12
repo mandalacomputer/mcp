@@ -500,6 +500,45 @@ describe('screenshot after an input action', () => {
     });
 
     it.each([
+      ['results null', { ok: false, completed: 0, results: null, failed_index: 0 }],
+      ['no results', { ok: false, completed: 0, failed_index: 0 }],
+      ['only a failed index', { ok: false, failed_index: 0 }],
+    ])('treats a stopped batch with %s as one that may have run', async (_name, batch) => {
+      const { res } = await run(
+        'click',
+        { x: 1, y: 2, screenshot: true },
+        json({ ...batch, error: 'batch stopped at action 0: busy', reason: 'contention' }, 409),
+      );
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toContain('never send it again blind');
+      expect(textOf(res)).not.toMatch(/worth sending again|works once it finishes/);
+    });
+
+    it('says the outcome is unknown after an answer too large to read', async () => {
+      // Past the 48 MiB JSON read limit, streamed so the test does not hold it.
+      const chunk = new Uint8Array(1024 * 1024).fill(0x20);
+      let sentChunks = 0;
+      const { res, sent } = await run(
+        'click',
+        { x: 1, y: 2, screenshot: true },
+        () =>
+          new Response(
+            new ReadableStream({
+              pull(controller) {
+                if (sentChunks++ < 50) controller.enqueue(chunk);
+                else controller.close();
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      );
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toMatch(/refusing to buffer the rest/);
+      expect(textOf(res)).toMatch(/whether it happened is unknown/);
+      expect(sent).toHaveLength(1);
+    });
+
+    it.each([
       ['an empty body', () => new Response('', { status: 200 })],
       ['JSON null', () => Response.json(null)],
       ['a body that is not JSON', () => new Response('<html>proxy error</html>', { status: 200 })],

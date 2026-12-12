@@ -33,9 +33,10 @@ are wording changes, and they are behaviour changes in the way that matters.
   fails part way is reported as before, with the picture of the screen as it
   stopped when the platform sends one, and advice to look before sending it
   again in place of any retry advice; an answer that does not confirm the
-  action completed (empty, unreadable, or without one completed action) is
-  an error saying its outcome is unknown, never a success. The options without `screenshot: true`
-  are refused. Without them, nothing a tool sends or answers changes.
+  action completed (empty, unreadable, too large to read, or without one
+  completed action) is an error saying its outcome is unknown, never a
+  success. The options without `screenshot: true` are refused. Without them,
+  nothing a tool sends or answers changes.
   `paste_text`, `mouse_button`, `wait` and `cursor_position` do not take it.
 
 ### Deprecated
