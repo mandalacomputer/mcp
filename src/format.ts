@@ -608,6 +608,13 @@ export type Computer = {
    * when the host could not be asked, or on an older platform.
    */
   disk_encrypted?: boolean;
+  /**
+   * Present only on a `stopped` computer whose last run ended because it ran
+   * out of memory on its host: `memory_limit` (it used more than it is
+   * allowed) or `host_memory` (the host as a whole ran out). Its disk is
+   * intact; whatever was only in memory is lost. It goes on the next start.
+   */
+  out_of_memory?: { reason?: string; at?: string } | null;
   vnc?: Record<string, unknown>;
 };
 
@@ -776,6 +783,23 @@ export function describe(c: Computer): string {
         : '';
     bits.push(
       `PAUSED BY ITS HOST to recover disk space${reason}${since}${reason || since ? ')' : ''}: screenshots, input and commands stall or fail meanwhile, and it resumes by itself once the host has space. Do not stop or restart it: a stop discards the paused session, and a start is refused (503) while the host is still low on disk`,
+    );
+  }
+  // Stopped for running out of memory: without this a model reads `stopped`
+  // as somebody's choice, or starts it into the same workload blind.
+  const oom = c.out_of_memory;
+  if (oom && typeof oom === 'object') {
+    const why =
+      oom.reason === 'memory_limit'
+        ? ' (it used more memory than it is allowed)'
+        : oom.reason === 'host_memory'
+          ? ' (its host ran out of memory)'
+          : typeof oom.reason === 'string' && oom.reason
+            ? ` (${oom.reason})`
+            : '';
+    const at = typeof oom.at === 'string' && oom.at ? ` at ${oom.at}` : '';
+    bits.push(
+      `STOPPED OUT OF MEMORY${at}${why}: its disk is intact but anything only in its memory, such as unsaved work, is lost; it can be started again at once`,
     );
   }
   // Secrets, only where there is something to say: `false` and absent say
