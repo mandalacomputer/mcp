@@ -60,8 +60,8 @@ describe('get_desktop_url', () => {
     await close();
     for (const text of [description, control]) {
       expect(text).toContain('until the platform issues new desktop credentials');
-      expect(text).toContain('removed, has their seat suspended or is demoted');
-      expect(text).toContain('during an MFA reset (the control link only)');
+      expect(text).toContain('removed or demoted');
+      expect(text).toContain('during an MFA reset has their seat suspended (both links');
       expect(text).toContain('rotates credentials it found leaked');
       expect(text).toContain('the account is suspended');
       expect(text).toContain('call get_desktop_url again');

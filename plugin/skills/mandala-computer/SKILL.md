@@ -181,7 +181,9 @@ suspend_computer()  or  stop_computer()   ALWAYS, before you say you are done
    screenshot of a boot screen is not a failure, it is impatience.
 4. **Do the work** — see the next two sections.
 5. **Release running capacity when finished.** A forgotten computer occupies
-   capacity until idle suspend catches it after 30 minutes. Suspending frees
+   capacity, and on pay as you go is charged, until it is suspended or stopped: its
+   host may suspend it after an idle window, but that window is set per host
+   and can be off, so never count on it. Suspending frees
    capacity; on a plan it does not reduce the monthly subscription charge, and on
 pay as you go it stops compute being charged. `suspend_computer` is a pause (RAM to disk, resume in a
    second, same session); `stop_computer` is a shutdown (disk kept, session

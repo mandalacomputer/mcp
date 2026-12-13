@@ -520,7 +520,7 @@ const POWER_DESCRIPTIONS: Record<string, string> = {
  * computer of an account when someone on it loses access or authority.
  */
 const DESKTOP_LINK_ENDS =
-  'A link works until the platform issues new desktop credentials: when the computer restarts (restart_computer); when it is moved to another workspace (move_computer_to_workspace), which replaces its share credentials too; when anyone on the account is removed, has their seat suspended or is demoted (both links, on every computer of the account); when an account owner is transferred during an MFA reset (the control link only); when the platform rotates credentials it found leaked; and when the account is suspended. A stop and a start leave it working. For a current link, call get_desktop_url again.';
+  'A link works until the platform issues new desktop credentials: when the computer restarts (restart_computer); when it is moved to another workspace (move_computer_to_workspace), which replaces its share credentials too; when anyone on the account is removed or demoted (both links, on every computer of the account); when a seat is suspended (on every computer of the account: both links when a member or owner loses their seat, only the watch-only view and embed link when only viewers do); when an account owner transferred during an MFA reset has their seat suspended (both links, on every computer of the account); when the platform rotates credentials it found leaked; and when the account is suspended. A stop and a start leave it working. For a current link, call get_desktop_url again.';
 
 /**
  * A suspend refusal says whether saving began, and the model needs to hear

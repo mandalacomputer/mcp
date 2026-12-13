@@ -445,6 +445,13 @@ screenshots, input and commands stall or fail meanwhile, and it resumes by
 itself. Do not stop or restart it: a stop discards the paused session, and a
 start is refused with `503` while the host is still low on disk.
 
+**A computer stopped out of memory** — when a computer's last run ended because
+it ran out of memory on its host, `get_computer` and the listings say "STOPPED
+OUT OF MEMORY" with when and why (it used more memory than it is allowed, or
+its host ran out), and the structured result carries `out_of_memory`. Its disk
+is intact; whatever was only in its memory is lost. It can be started again at
+once, and the field goes when it is. Not every host reports this.
+
 **An end time** — `ends_at` (an RFC 3339 time) or `ends_in_hours` (hours from
 now, fractions allowed) on `create_computer` and `update_computer` makes the
 computer stop by itself at that time, as `stop_computer` would; its disk is
@@ -799,8 +806,10 @@ read-only tools would otherwise wake a machine and consume running capacity with
 `screenshot`, `read_clipboard` and `list_windows` genuinely do not start
 anything and keep the hint. When a stretch of work is over, `suspend_computer` (a pause:
 `start_computer` brings the same session back in about a second) or
-`stop_computer` (a shutdown: the disk is kept, the session is not). Idle
-suspend catches the ones a model forgets, but only after 30 minutes untouched.
+`stop_computer` (a shutdown: the disk is kept, the session is not). Do not
+count on idle suspend to catch the ones a model forgets: a host may suspend a
+computer left untouched for its idle window, but that window is set per host
+and can be off.
 `get_usage` reports the resources used over time, not an invoice amount.
 
 **Some defaults here differ from the SDKs', on purpose.** `screenshot`'s
@@ -1236,7 +1245,10 @@ first write landed. For embedders, `clipboardWriteBusy` recognises it and
 `isTransient` is true for it — for that route only, since other changes
 answered the same way may have happened.
 
-**Computers suspend themselves.** After 30 minutes untouched, by default. Input,
+**Computers may be suspended when idle.** A host may suspend a computer left
+untouched for its idle window (or the computer's own `idle_suspend_min`), but
+that window is set per host and can be off, so never count on it: release
+capacity with `suspend_computer` or `stop_computer` when finished. Input,
 `exec` and file transfers count as use and resume it automatically;
 **screenshots deliberately do not**, so a loop that only watches can see its own
 machine go down under it.
@@ -1439,9 +1451,11 @@ neither writes nor spends: hosts treat that hint as licence to call without
 asking, so keeping it would let a model pass out control of a desktop with
 nobody prompted. A link works until the platform issues new desktop
 credentials: a restart, a move to another workspace, anyone on the account being
-removed, having their seat suspended or being demoted (both links, every computer
-of the account), an account owner transferred during an MFA reset (the control
-link only), a rotation of credentials found leaked, or the account being
+removed or demoted (both links, every computer of the account), a seat
+suspended (every computer of the account: both links when a member or owner
+loses their seat, only the watch-only view and embed link when only viewers
+do), an account owner transferred during an MFA reset having their seat
+suspended (both links, every computer of the account), a rotation of credentials found leaked, or the account being
 suspended. A stop and a start leave it working; call `get_desktop_url` again for
 a current link.
 
@@ -2111,7 +2125,7 @@ Please report anything security-sensitive privately — see
 
 ## Resumable file uploads
 
-`write_file_chunk`, `get_file_upload`, and `cancel_file_upload` expose Linux resumable uploads up to 2 GiB. Each tool write carries at most 256 KiB of decoded base64 to bound model-context transfers; prefer the SDK or CLI for large local datasets. Retain a fresh random 32-character lowercase hexadecimal `upload_id`, destination `path`, total `size`, and unchanged source. Send chunks at the confirmed `offset`. After any error, read status before retrying. The final chunk publishes atomically; `overwrite: false` refuses an occupied destination.
+`write_file_chunk`, `get_file_upload`, and `cancel_file_upload` expose Linux resumable uploads up to 2 GiB. Each tool write carries at most 256 KiB of decoded base64 to bound model-context transfers; prefer the SDK or CLI for large local datasets. Retain a fresh random 32-character lowercase hexadecimal `upload_id`, destination `path`, total `size`, and unchanged source. Send chunks at the confirmed `offset`. After any error, read status before retrying; a `503` often means the host's upload buffers or the guest agent were busy just then, so pause (its `Retry-After`, if given), read status and continue. The final chunk publishes atomically; `overwrite: false` refuses an occupied destination.
 
 Cancel removes only staging and the completion receipt, never the published destination. Staging consumes guest disk until cancelled and has no automatic expiry. These tools may resume a computer and consume running capacity unless `no_wake` is set; they are included in the `files` tool group and excluded from read-only mode. They require Linux with Python 3 and an updated host. Existing `write_file` behavior is unchanged.
 

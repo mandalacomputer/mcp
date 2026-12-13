@@ -14,6 +14,31 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Added
+
+- `get_computer` and `list_computers` say "STOPPED OUT OF MEMORY", with when
+  and why, for a stopped computer whose last run ended because it ran out of
+  memory on its host (`out_of_memory`: it used more than it is allowed, or its
+  host ran out). The field was already in the data; the one-line summary a
+  model reads first said only `stopped`.
+
+### Changed
+
+- `get_desktop_url` no longer says an owner transferred during an MFA reset
+  reissues only the control link: when that transfer suspends their seat, both
+  links are reissued on every computer of the account. A seat suspension is
+  now described on its own: both links when a member or owner loses their
+  seat, only the watch-only view and embed link when only viewers do. The
+  README says the same.
+- The server instructions, the README and the skill no longer promise that a
+  computer is suspended after 30 minutes untouched. A host may suspend an idle
+  computer after its own idle window, but that window is set per host and can
+  be off, so release capacity with `suspend_computer` or `stop_computer` when
+  finished.
+- `write_file_chunk` says a `503` usually means the host's upload buffers or
+  the guest agent were busy just then: wait a moment, read `get_file_upload`
+  and continue from its offset.
+
 ## [0.34.0] - 2026-12-12
 
 ### Added
