@@ -14,6 +14,8 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-13
+
 ### Added
 
 - `get_computer` and `list_computers` say "STOPPED OUT OF MEMORY", with when
@@ -2012,7 +2014,8 @@ No effect on the tool surface, listed because it is most of the window.
 - Several parser fixes landed before that scanner was retired, each ported to
   and from the TypeScript SDK's byte-identical copy.
 
-[Unreleased]: https://github.com/mandalacomputer/mcp/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/mandalacomputer/mcp/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/mandalacomputer/mcp/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/mandalacomputer/mcp/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/mandalacomputer/mcp/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/mandalacomputer/mcp/compare/v0.31.0...v0.32.0
