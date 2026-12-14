@@ -7,7 +7,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError, NOT_PLATFORM_JSON_MESSAGE } from '../src/errors.js';
-import { apiErrorMessage } from '../src/format.js';
+import { apiErrorMessage, errorLine } from '../src/format.js';
 import { connect, installFakePlatform } from './harness.js';
 
 const CANARY = 'canary-from-the-body-7274';
@@ -186,5 +186,24 @@ describe('apiErrorMessage', () => {
   it("keeps the platform's sentence and this server's own wording", () => {
     expect(apiErrorMessage(new APIError('named', 422, { error: 'named' }))).toBe('named');
     expect(apiErrorMessage(new APIError('HTTP 500', 500, undefined))).toBe('HTTP 500');
+  });
+});
+
+describe('errorLine', () => {
+  const line = (requestId: string) =>
+    errorLine(new APIError('busy', 503, { error: 'busy', request_id: requestId }));
+
+  it('keeps a short request id', () => {
+    expect(line('req-1')).toBe('busy (HTTP 503), request req-1');
+  });
+
+  it('redacts a credential in the request id', () => {
+    expect(line('com_abc123')).toBe('busy (HTTP 503), request [redacted]');
+  });
+
+  it('drops a request id that is too long or spans lines', () => {
+    expect(line('r'.repeat(300))).toBe('busy (HTTP 503)');
+    expect(line(`req-1\n${CANARY}`)).toBe('busy (HTTP 503)');
+    expect(line(`req-1\r${CANARY}`)).toBe('busy (HTTP 503)');
   });
 });

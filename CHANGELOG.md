@@ -20,8 +20,11 @@ are wording changes, and they are behaviour changes in the way that matters.
   in any tool's error answer, in `wait_for_computer`'s and `move_computer`'s
   progress lines, or in the answer either wait gives at its deadline: an HTML
   page from an edge, a plain-text body, a JSON body with no sentence in it,
-  and a success answer that is not JSON. They say so in a fixed sentence,
-  beside the status and the request id. The platform's own `error` sentence
+  and a success answer that is not JSON. An error response says so in a
+  fixed sentence, beside the status and the request id; a success answer
+  that is not JSON names the request and says its body is not shown. A
+  request id is shown only when it is short, on one line, and holds no
+  credential. The platform's own `error` sentence
   (and an RFC 9457 `detail` or `title`) is still shown when there is one.
   For embedders: `APIError.message` for such a body is now that fixed
   sentence; the body itself is still on `APIError.body`.

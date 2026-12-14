@@ -310,7 +310,13 @@ export function errorLine(err: unknown): string {
   if (!(safe instanceof APIError)) return safe instanceof Error ? safe.message : String(safe);
   const message = apiErrorMessage(safe);
   const status = message === `HTTP ${safe.status}` ? message : `${message} (HTTP ${safe.status})`;
-  return safe.requestId ? `${status}, request ${safe.requestId}` : status;
+  // Bounded and redacted as in errorMetadata; one with a line break or other
+  // control character is dropped, so it cannot add lines to a progress beat.
+  const requestId = errorMetadata(safe).fields.request_id;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing them is the point.
+  return typeof requestId === 'string' && !/[\u0000-\u001f\u007f]/.test(requestId)
+    ? `${status}, request ${requestId}`
+    : status;
 }
 
 /**
