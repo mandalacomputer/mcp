@@ -8,6 +8,7 @@ import {
   isTransient,
   MandalaError,
   messageFromBody,
+  NOT_PLATFORM_JSON_MESSAGE,
   OriginResponseError,
   OriginTLSError,
   OriginUnreachableError,
@@ -203,6 +204,15 @@ export function apiErrorMessage(error: APIError): string {
   // in message. It is diagnostic body content, not a whitelist of display fields.
   // Tailored transport warnings and ordinary text messages remain unchanged.
   if (error.body !== undefined && /^\s*[[{]/.test(error.message)) return `HTTP ${error.status}`;
+  // A message that is a copy of a text body (an HTML page, a plain-text
+  // answer) is the body, whoever built the error: never shown (OPL-7274).
+  if (
+    typeof error.body === 'string' &&
+    error.message.trim() !== '' &&
+    error.body.startsWith(error.message)
+  ) {
+    return NOT_PLATFORM_JSON_MESSAGE;
+  }
   return error.message;
 }
 
@@ -212,10 +222,10 @@ export function apiErrorMessage(error: APIError): string {
  *
  * For the operation waits, which repeat a failure into progress lines, log
  * lines and the answer they give. A message is kept when it is this server's
- * own wording, or the sentence a JSON error envelope carried as its message;
- * anything else an error's message can hold (an HTML page, a plain-text body,
- * an unrecognised JSON envelope, the start of a success body that was not
- * JSON) is replaced by the status alone. The status, request id and the other
+ * own wording (including the fixed sentence for a body that was not the
+ * platform's JSON error, OPL-7274), or the sentence a JSON error envelope
+ * carried as its message; anything else an error's message can hold is
+ * replaced by the status alone. The status, request id and the other
  * response metadata stay on the error; its body is cut down to the fields the
  * advice for a refusal reads, so nothing else it carried is shown either.
  *
@@ -223,13 +233,14 @@ export function apiErrorMessage(error: APIError): string {
  * text messages for every other tool.
  */
 export function withoutBodyText(err: unknown): unknown {
-  if (err instanceof UnreadableBodyError) return new MandalaError(err.withoutExcerpt);
+  if (err instanceof UnreadableBodyError) return new MandalaError(err.message);
   if (!(err instanceof APIError)) return err;
   const said = messageFromBody(err.body);
   const kept =
     originWording(err) !== undefined ||
     (said !== undefined && err.message === said) ||
     err.message === `HTTP ${err.status}` ||
+    err.message === NOT_PLATFORM_JSON_MESSAGE ||
     // The wording this server substitutes for a gateway's or an edge's answer
     // that named nothing; see errorForStatus.
     (said === undefined &&
@@ -299,7 +310,13 @@ export function errorLine(err: unknown): string {
   if (!(safe instanceof APIError)) return safe instanceof Error ? safe.message : String(safe);
   const message = apiErrorMessage(safe);
   const status = message === `HTTP ${safe.status}` ? message : `${message} (HTTP ${safe.status})`;
-  return safe.requestId ? `${status}, request ${safe.requestId}` : status;
+  // Bounded and redacted as in errorMetadata; one with a line break or other
+  // control character is dropped, so it cannot add lines to a progress beat.
+  const requestId = errorMetadata(safe).fields.request_id;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: refusing them is the point.
+  return typeof requestId === 'string' && !/[\u0000-\u001f\u007f]/.test(requestId)
+    ? `${status}, request ${requestId}`
+    : status;
 }
 
 /**

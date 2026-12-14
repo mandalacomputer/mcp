@@ -164,7 +164,8 @@ describe('metadata through registered MCP tools', () => {
     const originalMessage = (error as APIError).message;
     const result = failed(error);
     expect((error as APIError).message).toBe(originalMessage);
-    expect((error as APIError).message).toContain('HIDDEN-BODY-FIELD');
+    // A JSON body with no sentence is not quoted as the message (OPL-7274).
+    expect((error as APIError).message).not.toContain('HIDDEN-BODY-FIELD');
     expect((error as APIError).body).toEqual(body);
     expect((error as APIError).requestId).toBe(body.request_id);
     expect(prose(result)).not.toContain('HIDDEN-BODY-FIELD');
