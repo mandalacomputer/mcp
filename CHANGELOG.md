@@ -14,6 +14,8 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-14
+
 ### Changed
 
 - A response body that is not the platform's JSON error is no longer quoted
@@ -2029,7 +2031,8 @@ No effect on the tool surface, listed because it is most of the window.
 - Several parser fixes landed before that scanner was retired, each ported to
   and from the TypeScript SDK's byte-identical copy.
 
-[Unreleased]: https://github.com/mandalacomputer/mcp/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/mandalacomputer/mcp/compare/v0.35.1...HEAD
+[0.35.1]: https://github.com/mandalacomputer/mcp/compare/v0.35.0...v0.35.1
 [0.35.0]: https://github.com/mandalacomputer/mcp/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/mandalacomputer/mcp/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/mandalacomputer/mcp/compare/v0.32.0...v0.33.0
