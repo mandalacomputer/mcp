@@ -14,6 +14,18 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Changed
+
+- A response body that is not the platform's JSON error is no longer quoted
+  in any tool's error answer, in `wait_for_computer`'s and `move_computer`'s
+  progress lines, or in the answer either wait gives at its deadline: an HTML
+  page from an edge, a plain-text body, a JSON body with no sentence in it,
+  and a success answer that is not JSON. They say so in a fixed sentence,
+  beside the status and the request id. The platform's own `error` sentence
+  (and an RFC 9457 `detail` or `title`) is still shown when there is one.
+  For embedders: `APIError.message` for such a body is now that fixed
+  sentence; the body itself is still on `APIError.body`.
+
 ## [0.35.0] - 2026-12-13
 
 ### Added

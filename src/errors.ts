@@ -18,16 +18,29 @@ export class MandalaError extends Error {
 }
 
 /**
+ * The message an error carries when the response's body was not the
+ * platform's JSON error: an edge's HTML page, a plain-text body, a JSON body
+ * with no sentence in it. The body itself is never the message, because every
+ * message ends up in a tool's answer or a progress line, and raw response text
+ * has no place there (OPL-7274). It stays on `APIError.body` for diagnostics.
+ *
+ * Without the status: whoever shows the message adds `(HTTP n)` and the
+ * request id beside it.
+ */
+export const NOT_PLATFORM_JSON_MESSAGE =
+  "the response was not the platform's JSON error, so its body is not shown";
+
+/**
  * A success answer whose body was not the JSON the route promises.
  *
- * Its message quotes the start of the body, as it always has; `withoutExcerpt`
- * says the same thing without it, for the places that repeat a failure into a
- * progress line or an answer about a wait (OPL-6761).
+ * Its message names the request and says the body is not shown; it never
+ * quotes it (OPL-7274). The start of the body is kept on `excerpt` for
+ * whoever debugs it, and nothing displays that.
  */
 export class UnreadableBodyError extends MandalaError {
   constructor(
     message: string,
-    readonly withoutExcerpt: string,
+    readonly excerpt?: string,
   ) {
     super(message);
   }

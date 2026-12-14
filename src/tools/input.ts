@@ -750,9 +750,8 @@ export const registerInput: Registrar = (server, session) => {
       // so its outcome is unknown, which is what the model needs to hear. The
       // body is not quoted.
       if (err instanceof UnreadableBodyError || err instanceof OversizedBodyError) {
-        const what = err instanceof UnreadableBodyError ? err.withoutExcerpt : err.message;
         return refused(
-          `${what}. The action was sent before that answer came back, so whether it happened is unknown: look before sending it again.`,
+          `${err.message}. The action was sent before that answer came back, so whether it happened is unknown: look before sending it again.`,
         );
       }
       if (!(err instanceof APIError)) throw err;

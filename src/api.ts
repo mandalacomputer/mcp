@@ -11,6 +11,7 @@ import {
   isCreateOnlyUpload,
   MandalaError,
   messageFromBody,
+  NOT_PLATFORM_JSON_MESSAGE,
   OversizedBodyError,
   RangeNotSatisfiableError,
   RedirectError,
@@ -667,10 +668,13 @@ export class Api {
         body = JSON.parse(text);
         // An RFC 9457 `detail`/`title` counts for the message, never as the
         // platform naming the failure: see messageFromBody.
-        message = messageFromBody(body) ?? text.slice(0, 500);
+        // A JSON body with no sentence in it is not quoted either (OPL-7274).
+        message = messageFromBody(body) ?? NOT_PLATFORM_JSON_MESSAGE;
       } catch {
-        message = text.slice(0, 500);
-        // The bounded page prefix, not the 500-character message. errorForStatus replaces
+        // Never the text itself: an HTML page or a plain-text body would be
+        // repeated into every tool's answer (OPL-7274).
+        message = NOT_PLATFORM_JSON_MESSAGE;
+        // The bounded page, kept as the body and shown to nobody. errorForStatus replaces
         // the message on every edge status with wording of its own, and this is
         // the only copy of what the edge actually said — a Cloudflare Ray ID
         // lives in that HTML and nowhere else, and it is the first thing
@@ -706,9 +710,9 @@ export class Api {
    * Shared by `json` and `listing` so the two cannot disagree about what a
    * non-JSON 200 is. That is not hypothetical tidiness: a captive portal or a
    * misconfigured proxy answers 200 with an HTML page, and the difference
-   * between `expected JSON from GET /computers, got: <!DOCTYPE html…` and a
-   * bare `SyntaxError: Unexpected token '<'` is whether the reader learns which
-   * request went wrong.
+   * between `expected JSON from GET /computers, got a body that is not JSON`
+   * and a bare `SyntaxError: Unexpected token '<'` is whether the reader learns
+   * which request went wrong. The page itself is not quoted (OPL-7274).
    */
   async #decode<T>(
     resp: Response,
@@ -729,13 +733,11 @@ export class Api {
     try {
       return JSON.parse(text) as T;
     } catch {
-      // Never the text for the secret store: see #error.
-      const hidden = `expected JSON from ${method} ${path}, got a body that is not JSON (not shown)`;
+      // Never the text in the message (OPL-7274), and not even the excerpt
+      // for the secret store: see #error.
       throw new UnreadableBodyError(
-        this.#secretRoute(path) !== undefined
-          ? hidden
-          : `expected JSON from ${method} ${path}, got: ${text.slice(0, 200)}`,
-        hidden,
+        `expected JSON from ${method} ${path}, got a body that is not JSON (not shown)`,
+        this.#secretRoute(path) !== undefined ? undefined : text.slice(0, 200),
       );
     }
   }

@@ -13,6 +13,7 @@ import {
 import {
   type Computer,
   describe,
+  errorLine,
   guarded,
   incompleteWarning,
   json,
@@ -1317,12 +1318,12 @@ export const registerComputers: Registrar = (server, session, opts) => {
               // handler has no way to say. So it is said here.
               if (!isTransientForPoll(err)) {
                 return refused(
-                  `${err instanceof Error ? err.message : String(err)}\n\nTHE MOVE IS STILL RUNNING — this ` +
+                  `${errorLine(err)}\n\nTHE MOVE IS STILL RUNNING — this ` +
                     `was the poll failing, not the move. list_moves says where it got to.`,
                   last,
                 );
               }
-              blocked = err instanceof Error ? err.message : String(err);
+              blocked = errorLine(err);
               await beat(`Moving ${id} — the platform could not be asked: ${blocked}`);
               await sleep(pollDelay(err), signal);
               continue;
@@ -1588,7 +1589,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
                 continue;
               }
               if (!isTransientForPoll(err)) throw err;
-              blocked = err instanceof Error ? err.message : String(err);
+              blocked = errorLine(err);
               await beat(`Waiting for ${id} — the platform could not be asked: ${blocked}`);
               await sleep(pollDelay(err), signal);
               continue;
@@ -1764,7 +1765,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
                 // other way (/code-review). Deliberately not for the 409, where
                 // the platform did answer and `blocked` would be a lie about it.
                 if (!(err instanceof ConflictError)) {
-                  blocked = err instanceof Error ? err.message : String(err);
+                  blocked = errorLine(err);
                 }
                 await beat(
                   err instanceof ConflictError
@@ -1816,7 +1817,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
                 if (err instanceof ConflictError) {
                   heldOn = 'desktop';
                 } else {
-                  blocked = err instanceof Error ? err.message : String(err);
+                  blocked = errorLine(err);
                 }
                 await beat(
                   err instanceof ConflictError
