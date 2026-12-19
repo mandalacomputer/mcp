@@ -335,9 +335,12 @@ key's possession.
 answer, e.g. `mandala.dev`), on 443 with no port in the address. **Omitted access
 defaults to public on paid plans and private on trials.** Public means anyone
 with the link can open it; trials requesting public receive
-`402 PUBLIC_ACCESS_REQUIRES_PLAN`. Private URLs accept an account API key as
-`Authorization: Bearer` (workspace-scoped keys must match the computer's workspace),
-or browser sign-in through the dashboard's Open button. The key never reaches the app. The
+`402 PUBLIC_ACCESS_REQUIRES_PLAN`. Private URLs accept an account API key with no
+expiry as `Authorization: Bearer` (a workspace-scoped key opens only its
+workspace's computers, a key limited to computers only those; a key that expires
+or a guest token gets 401), or browser sign-in through the dashboard's Open
+button. Creating or changing a public URL with a key that expires is refused
+with 403. The key never reaches the app. The
 app must listen on `0.0.0.0`, not `127.0.0.1`. Labels that read as the
 platform's or another company's address are refused. A deleted URL's label stays
 with the account: no other account can ever take it, and the account may use it
@@ -406,11 +409,25 @@ and its guest answers, a few seconds before its secrets land, so
 `get_guest_token_setting`, `set_guest_token_setting`. A program running on a
 computer can fetch a guest identity token from an address only the computer
 reaches; it works for one hour, reaches only that computer, at no more than the
-member role. It may not run a command (`exec`), send input, or write or upload
-a file to the computer: those answer `403`, so a program that needs them uses an
-API key. Besides expiring, being revoked and the switch going off, a token ends
-when an API key or connected app that could reach the computer is revoked or
-the key expires, and none is issued there for ten minutes after. Neither tool
+member role: that computer's own calls, plus `whoami` and the computer listing
+(narrowed to it); every other account call answers `403`. Even on its own
+computer it may not delete, resize, clone, move or re-workspace the computer,
+change its bound secrets or credential gateway bindings, run the hosted agent or
+its schedules, change this setting, open or renew a browser connection, change
+the SSH setting, run a command (`exec`), send input, write or upload a file, or
+create a public URL, SSH key or webhook: those answer `403`, so a program that
+needs them uses an API key. It may read the computer, including which secrets
+and gateway bindings it has (not their values). A token ends after an hour, and
+earlier when it is revoked or the switch goes off; when the computer is
+deleted, lost or moved; when someone on the account is removed, suspended,
+changes role or is held by required two-factor authentication; when a leaked
+credential is revoked with rotation; when support access opens or a control
+share of the computer is made; when an API key or connected app that could
+reach the computer is revoked or the key expires (none is issued there for ten
+minutes after); and when 16 newer tokens have been issued to the same computer,
+since it keeps at most 16 and drops the oldest at once, so forcing refreshes can
+end a token another program still holds. After a 401 with the token, fetch a
+new one with `Mandala-Metadata-Refresh: true`. Neither tool
 ever answers a token: they read and flip the switch.
 `get_guest_token_setting` says whether it is on (the default), how many
 unexpired tokens the computer holds and the address they are fetched from.
@@ -741,7 +758,9 @@ It takes `from` and `to` (an RFC 3339 time with a zone, or a date), `actor`
 ending in `.*`), `target`, `limit` (1 to 200, default 50) and `cursor`; all
 are optional and checked before the request is sent. Pass `next_cursor` back as
 `cursor` with the same filters for the next, older page. When the platform
-knows entries are missing in the window, `complete` is false, `gaps` says when,
+knows entries are missing in the window, `complete` is false, `gaps` lists the
+most recent known holes (at most 20, plus one for entries still waiting to be
+written; more may exist, and a narrower `from`/`to` can show them),
 and the answer leads with `INCOMPLETE` so a model does not read a hole as
 "nothing happened".
 
@@ -793,9 +812,13 @@ The tool prints unknown and advisory guidance before the projected public fields
 
 ## Things worth knowing
 
-**Every computer is a Linux desktop today.** Windows guests are not offered on any
-plan; where this README mentions Windows it is describing behaviour the client
-already supports for when they are.
+**Computers are Linux unless the account has been granted another OS.** macOS
+computers (`os: "macos"`) are granted per account on request (pay as you go,
+after an owner accepts Apple's macOS licence), and Windows computers by an
+administrator's grant to the account; no plan includes either. `get_account`
+reports which of these this account has (`capabilities.macos`,
+`capabilities.windows`). Where this README describes macOS or Windows
+behaviour, it applies to computers created under those grants.
 
 **Running computers consume running capacity until suspended or stopped.**
 Runtime and individual exec calls do not add a charge to the monthly subscription;

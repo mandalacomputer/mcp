@@ -116,6 +116,42 @@ describe('list_audit_log', () => {
     expect(said).toContain('"reason": "store-unavailable"');
   });
 
+  const gapsOf = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      from: `2026-12-08T${String(i).padStart(2, '0')}:00:00.000Z`,
+      to: `2026-12-08T${String(i).padStart(2, '0')}:05:00.000Z`,
+      lost: null,
+      reason: 'row-limit',
+    }));
+
+  it('says other holes may exist when the platform lists as many gaps as it will', async () => {
+    auditAnswers(() => json({ ...AUDIT_LOG_PAGE, entries: [], complete: false, gaps: gapsOf(20) }));
+    const { call } = await open();
+    expect(textOf(await call('list_audit_log', {})).split('\n')[0]).toBe(
+      'INCOMPLETE: entries are known to be missing in this window (20 gaps below; at most 20 recorded gaps are listed, so other holes may exist outside them — narrow from/to to look); an absence here is not evidence that something did not happen. No entries match.',
+    );
+  });
+
+  it('does not say so for a page with fewer gaps than the cap', async () => {
+    auditAnswers(() => json({ ...AUDIT_LOG_PAGE, entries: [], complete: false, gaps: gapsOf(2) }));
+    const { call } = await open();
+    const first = textOf(await call('list_audit_log', {})).split('\n')[0];
+    expect(first).toBe(
+      'INCOMPLETE: entries are known to be missing in this window (2 gaps below); an absence here is not evidence that something did not happen. No entries match.',
+    );
+    expect(first).not.toContain('at most 20');
+  });
+
+  it('describes the gap cap and reasons in its description', async () => {
+    const { client } = await open();
+    const { tools } = await client.listTools();
+    const description = tools.find((t) => t.name === 'list_audit_log')?.description ?? '';
+    expect(description).toContain('at most the 20 that ended most recently');
+    expect(description).toContain('narrower from/to');
+    expect(description).toContain('row-limit-refused');
+    expect(description).not.toContain('gaps says when');
+  });
+
   it.each([
     ['complete missing', { ...AUDIT_LOG_PAGE, complete: undefined }],
     ['complete as a string', { ...AUDIT_LOG_PAGE, complete: 'true' }],
