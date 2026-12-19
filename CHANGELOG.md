@@ -50,6 +50,27 @@ are wording changes, and they are behaviour changes in the way that matters.
   policy turns snapshot schedules off now says no automatic snapshots are
   being taken (and when the switch is still reaching some hosts). The
   description says `enabled` is the saved setting, not a promise.
+- `list_audit_log`: an incomplete page listing 20 or more gaps now says at
+  most 20 recorded gaps are listed, so other holes may exist outside them,
+  and to narrow `from`/`to` to look. The description says how gaps are capped
+  and what each `reason` (`store-unavailable`, `row-limit-refused`,
+  `row-limit`) means.
+- `create_credential_gateway_binding`: the secret's value may end in one line
+  break (`\n` or `\r\n`), which is allowed and not sent; the description
+  used to say a trailing newline was refused.
+- Public URL tools: a private URL opens only for an account API key with no
+  expiry (a workspace-scoped or computer-limited key only on its own
+  computers) or a dashboard browser sign-in; a key that expires or a guest
+  token gets 401. `create_public_url` and `update_public_url` say a key that
+  expires is refused with 403, and the per-computer limits include pay as you
+  go (2). `list_public_urls` says `enabled` is false on macOS computers.
+- Guest token tools: the full list of calls a guest token is refused, when a
+  token ends (including after 16 newer tokens on the same computer), and
+  fetching a new one with `Mandala-Metadata-Refresh: true` after a 401.
+- `create_computer`: secrets bound at create work on macOS too, where they
+  arrive once the desktop is up; a Windows computer is refused.
+- README: computers are Linux unless the account has been granted macOS (on
+  request) or Windows (by an administrator's grant); no plan includes either.
 
 ## [0.35.1] - 2026-12-14
 

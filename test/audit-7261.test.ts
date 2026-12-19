@@ -162,7 +162,7 @@ describe('tool texts', () => {
   it('the guest-token tools say what a token may not do and when it ends early', async () => {
     for (const name of ['get_guest_token_setting', 'set_guest_token_setting']) {
       const text = await describeOf(name);
-      expect(text).toMatch(/may not run a command \(exec\), send input, or write or upload a file/);
+      expect(text).toMatch(/run a command \(exec\), send input, write or upload a file/);
       expect(text).toMatch(/connected app that could reach the computer is revoked/);
       expect(text).toContain('ten minutes');
     }

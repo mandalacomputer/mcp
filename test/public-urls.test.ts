@@ -61,7 +61,8 @@ describe('public URL tools', () => {
     expect(text).toContain('https://my-demo.mandala.dev');
     expect(text).toContain('private: an account API key');
     expect(text).not.toContain('anyone with the link');
-    expect(text).toContain('workspace-scoped keys must match the computer');
+    expect(text).toContain('an account API key with no expiry');
+    expect(text).toContain('a key that expires, or a guest token, gets 401');
     expect(text).toContain('browser sign-in through the dashboard Open button');
     await close();
   });
