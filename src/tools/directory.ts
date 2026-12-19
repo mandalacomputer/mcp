@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { APIError } from '../errors.js';
+import { APIError, RateLimitError, rateLimitAdvice } from '../errors.js';
 import { apiErrorMessage, failed, said } from '../format.js';
 import * as P from '../paths.js';
 import { computerSchema, readAnnotations } from './results.js';
@@ -44,6 +44,8 @@ export async function metadataCall(work: () => Promise<CallToolResult>): Promise
         error,
       ),
       nested === null || typeof nested !== 'object' || Array.isArray(nested),
+      undefined,
+      error instanceof RateLimitError ? rateLimitAdvice(error) : undefined,
     );
     return {
       ...refusal,

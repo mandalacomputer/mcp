@@ -39,6 +39,17 @@ describe('the refusal codes the platform added', () => {
     expect(isTransient(err)).toBe(false);
   });
 
+  it('reads store_not_encrypted on a create as worth sending again once or twice', () => {
+    const err = refusal(409, {
+      error: 'The host this computer was placed on could not verify that its storage is encrypted.',
+      code: 'store_not_encrypted',
+    });
+    const advice = codeAdvice(err) ?? '';
+    expect(advice).toMatch(/Nothing was done/);
+    expect(advice).toMatch(/After create_computer.*sending the same create again.*may work/);
+    expect(isTransient(err)).toBe(false);
+  });
+
   it('reads store_not_encrypted as nothing done, source unchanged, a later try may work', () => {
     const err = refusal(409, {
       error: 'New computers are made only on hosts verified as encrypting their storage.',

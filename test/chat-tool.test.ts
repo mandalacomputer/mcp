@@ -302,6 +302,102 @@ describe('flat and nested chat failures', () => {
     expect(text(result)).not.toContain('x'.repeat(5000));
     expect(text(result).length).toBeLessThan(6000);
   });
+  it('tells the model to back off from an edge 429 with no body', async () => {
+    const previous = globalThis.fetch;
+    globalThis.fetch = async (...args) => {
+      await previous(...args);
+      return new Response('', { status: 429 });
+    };
+    const result = await connection.call('run_agent_chat', task);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('HTTP 429');
+    expect(text(result)).toContain('doubling the wait');
+    expect(text(result)).toContain('take a screenshot');
+    expect(text(result)).not.toContain('nothing was done');
+    expect(text(result)).not.toContain('same call is safe');
+  });
+  it.each([
+    [
+      'a body whose read failed part way',
+      () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"error":{'));
+              controller.error(new Error('connection reset'));
+            },
+          }),
+          { status: 429 },
+        ),
+    ],
+    [
+      'a run envelope too large to keep as JSON',
+      () =>
+        new Response(
+          JSON.stringify({
+            error: { message: 'model API: 429', steps: [{ n: 1 }], pad: 'x'.repeat(1_100_000) },
+          }),
+          { status: 429, headers: { 'content-type': 'application/json' } },
+        ),
+    ],
+  ])('never calls a chat 429 with %s safe to resend', async (_, response) => {
+    const previous = globalThis.fetch;
+    globalThis.fetch = async (...args) => {
+      await previous(...args);
+      return response();
+    };
+    const result = await connection.call('run_agent_chat', task);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('HTTP 429');
+    expect(text(result)).not.toContain('nothing was done');
+    expect(text(result)).not.toContain('same call is safe');
+    expect(text(result)).toContain('take a screenshot');
+  });
+  it.each([
+    ['an empty body', () => new Response('', { status: 429, headers: { 'retry-after': '60' } })],
+    [
+      'a body whose read failed part way',
+      () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"error":{'));
+              controller.error(new Error('connection reset'));
+            },
+          }),
+          { status: 429, headers: { 'retry-after': '60' } },
+        ),
+    ],
+  ])('names the Retry-After on an unreadable chat 429 with %s', async (_, response) => {
+    const previous = globalThis.fetch;
+    globalThis.fetch = async (...args) => {
+      await previous(...args);
+      return response();
+    };
+    const result = await connection.call('run_agent_chat', task);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('HTTP 429');
+    expect(text(result)).toContain('after 60 seconds');
+    expect(text(result)).not.toContain('1, 2, 4, 8');
+    expect(text(result)).not.toContain('nothing was done');
+    expect(text(result)).not.toContain('same call is safe');
+    expect(text(result)).toContain('take a screenshot');
+  });
+  it.each([
+    ['a nested run envelope', { error: { message: 'model API: 429 rate_limit_error' } }],
+    [
+      'a flat body that records steps',
+      { error: 'model API: 429 rate_limit_error', steps: [{ n: 1, detail: 'clicked once' }] },
+    ],
+  ])('gives no resend advice for a chat 429 carrying %s', async (_, body) => {
+    answer(body, 429);
+    const result = await connection.call('run_agent_chat', task);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('HTTP 429');
+    expect(text(result)).not.toContain('double the wait');
+    expect(text(result)).not.toContain('which clears with time');
+    expect(text(result)).not.toContain('same call is safe');
+  });
   it.each([401, 403, 402, 429, 503])(
     'preserves actual HTTP %i despite conflicting nested code and retained billed work',
     async (status) => {

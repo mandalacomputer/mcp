@@ -1039,6 +1039,16 @@ function respond(
   if (/\/windows\/[^/]+$/.test(path))
     return json({ ok: true, window: { id: '0x2600003', x: 305 } });
   if (path.endsWith('/schedule')) return json({ enabled: true, hour: 4, minute: 0, tz: 'UTC' });
+  // The account's policy, every switch off: snapshot_schedule reads it beside an
+  // enabled schedule.
+  if (path === '/account/policy' && method === 'GET')
+    return json({
+      disable_agent: false,
+      disable_snapshot_schedules: false,
+      require_mfa: false,
+      locked_by_operator: [],
+      pending: {},
+    });
   if (path === '/templates/schema') return json({ $id: `${BASE}/templates/schema` });
   if (path === '/templates/validate') return json(TEMPLATE_CHECK);
   if (path === '/builds/bld-1/events') {

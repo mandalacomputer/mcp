@@ -48,6 +48,8 @@ export const CREDITS = 'credits';
 export const ACCOUNT = 'account';
 /** The account's audit log, a page at a time. Owners only, with an account-wide key. */
 export const ACCOUNT_AUDIT = 'account/audit';
+/** The account's policy switches. Any member may read it. */
+export const ACCOUNT_POLICY = 'account/policy';
 /**
  * How long automatic snapshots are kept — the plan's retention window.
  *

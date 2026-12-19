@@ -1551,9 +1551,16 @@ export class Subscription {
           'guest to run the watcher its guest half needs. Use screenshot and list_windows.',
       );
     }
+    if (c.os === 'macos') {
+      throw new SettledError(
+        `${this.computerId} runs macOS, which has no event stream, so nothing on the computer ` +
+          'reports events and waiting cannot change that. Use screenshot, list_windows and ' +
+          'exec_poll instead.',
+      );
+    }
     throw new SettledError(
-      `${this.computerId} has no events_url. Its host may predate the event stream (platform ` +
-        'OPL-3785), or this API key may be a watch-only one, which is not given window titles.',
+      `${this.computerId} has no events_url. Its host may predate the event stream, or this ` +
+        'API key may be a watch-only one, which is not given window titles.',
     );
   }
 

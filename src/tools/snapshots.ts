@@ -27,6 +27,53 @@ import {
 import type { Registrar } from './types.js';
 
 /**
+ * The sentence a schedule that reads enabled needs while the account's policy
+ * turns snapshot schedules off, or `undefined`. The schedule's own answer is
+ * the saved setting and carries no word about the policy, and every host skips
+ * scheduled captures for the account while it is on.
+ *
+ * Best effort: a policy that cannot be read (a failed request, a body that is
+ * not the policy) leaves the schedule as it was answered.
+ */
+async function schedulePolicyCaveat(
+  api: Pick<Api, 'json'>,
+  id: string,
+  schedule: unknown,
+): Promise<string | undefined> {
+  if (!isRecord(schedule) || schedule.enabled !== true) return undefined;
+  let policy: unknown;
+  try {
+    policy = await api.json('GET', P.ACCOUNT_POLICY);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(policy) || typeof policy.disable_snapshot_schedules !== 'boolean') return undefined;
+  const pending = isRecord(policy.pending) ? policy.pending.disable_snapshot_schedules : undefined;
+  const waiting = typeof pending === 'number' && pending > 0 ? pending : undefined;
+  const hosts = (n: number) => `${n} host${n === 1 ? '' : 's'}`;
+  if (!policy.disable_snapshot_schedules) {
+    return waiting === undefined
+      ? undefined
+      : `The account's policy no longer turns snapshot schedules off, but that change has not reached ${hosts(waiting)} yet, which may still skip this schedule's snapshots until it does.`;
+  }
+  const hour = typeof schedule.hour === 'number' ? schedule.hour : undefined;
+  const minute = typeof schedule.minute === 'number' ? schedule.minute : 0;
+  const tz = typeof schedule.tz === 'string' ? schedule.tz : 'UTC';
+  const at =
+    hour === undefined
+      ? ''
+      : ` for ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} ${tz}`;
+  const still =
+    waiting === undefined
+      ? ''
+      : ` The pause is still reaching ${hosts(waiting)}, which may still take snapshots until it does.`;
+  return `The schedule on ${id} is saved${at}, but the account's policy has turned snapshot schedules off, so NO automatic snapshots are being taken. It resumes if an owner turns the policy off in Settings, under Policies.${still}`;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
  * What a clone built from a disk does next: the platform leaves it building
  * and then STOPPED, never booted (OPL-5437).
  */
@@ -829,7 +876,7 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
     {
       title: 'Read or set the nightly snapshot',
       description:
-        'When the platform takes this computer\'s automatic snapshot. Reading takes no arguments; setting takes an hour. There is deliberately no "last run" here — snapshots carry real capture times, and that is what a freshness check should read. This says when they are TAKEN and not how long they survive: `get_retention` is the other half, and it is what tells you whether the snapshots this schedule takes will still be there next month.',
+        'When the platform takes this computer\'s automatic snapshot. Reading takes no arguments; setting takes an hour. `enabled` is the saved setting, not a promise that snapshots are being taken: while the account\'s policy turns snapshot schedules off, no automatic snapshots are taken on any computer, and setting a schedule is refused with SNAPSHOT_SCHEDULES_DISABLED_BY_POLICY. The saved schedule is kept and resumes when an owner turns the policy off. Before telling anyone a computer is backed up, check the capture time of its newest automatic snapshot. There is deliberately no "last run" here — snapshots carry real capture times, and that is what a freshness check should read. This says when they are TAKEN and not how long they survive: `get_retention` is the other half, and it is what tells you whether the snapshots this schedule takes will still be there next month.',
       inputSchema: {
         ...idArg,
         set: z
@@ -883,7 +930,10 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
             res,
           );
         }
-        return json(await session.api.with(extra.signal).json('GET', path));
+        const api = session.api.with(extra.signal);
+        const schedule = await api.json('GET', path);
+        const caveat = await schedulePolicyCaveat(api, id, schedule);
+        return caveat ? said(caveat, schedule) : json(schedule);
       }),
   );
 

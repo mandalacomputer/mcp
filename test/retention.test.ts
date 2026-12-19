@@ -138,4 +138,75 @@ describe('snapshot_schedule', () => {
     expect(text).not.toContain('DISABLED');
     await close();
   });
+
+  // A schedule that reads enabled while the account's policy turns schedules
+  // off takes no snapshots: GET answers the saved setting, the hosts skip it.
+  const withPolicy = (policy: Response | (() => Response)) => {
+    const base = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (new URL(String(input)).pathname.endsWith('/account/policy'))
+        return typeof policy === 'function' ? policy() : policy.clone();
+      return base(input as never, init);
+    }) as typeof fetch;
+  };
+  const policyBody = (extra: Record<string, unknown>) =>
+    Response.json({
+      disable_agent: false,
+      disable_snapshot_schedules: false,
+      require_mfa: false,
+      locked_by_operator: [],
+      pending: {},
+      ...extra,
+    });
+
+  it('says no automatic snapshots are taken while the policy turns schedules off', async () => {
+    withPolicy(policyBody({ disable_snapshot_schedules: true }));
+    const { call, close } = await connect();
+    const res = await call('snapshot_schedule', {});
+    await close();
+    expect(res.isError).toBeFalsy();
+    const text = textOf(res);
+    expect(text).toContain('saved for 04:00 UTC');
+    expect(text).toContain('NO automatic snapshots are being taken');
+    expect(text).toContain('Settings, under Policies');
+    expect(text).toContain('"enabled": true');
+  });
+
+  it('says the pause is still reaching some hosts while it is pending', async () => {
+    withPolicy(
+      policyBody({ disable_snapshot_schedules: true, pending: { disable_snapshot_schedules: 2 } }),
+    );
+    const { call, close } = await connect();
+    const text = textOf(await call('snapshot_schedule', {}));
+    await close();
+    expect(text).toContain('NO automatic snapshots are being taken');
+    expect(text).toContain('still reaching');
+  });
+
+  it('leaves the schedule plain when the policy allows schedules', async () => {
+    withPolicy(policyBody({}));
+    const { call, close } = await connect();
+    const text = textOf(await call('snapshot_schedule', {}));
+    await close();
+    expect(text).not.toContain('NO automatic snapshots');
+    expect(text).toContain('"enabled": true');
+  });
+
+  it('leaves the schedule plain when the policy cannot be read', async () => {
+    withPolicy(() => Response.json({ error: 'owners only' }, { status: 403 }));
+    const { call, close } = await connect();
+    const res = await call('snapshot_schedule', {});
+    await close();
+    expect(res.isError).toBeFalsy();
+    expect(textOf(res)).not.toContain('NO automatic snapshots');
+    expect(textOf(res)).toContain('"enabled": true');
+  });
+
+  it('describes enabled as the saved setting, not a promise', async () => {
+    const { client, close } = await connect();
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'snapshot_schedule');
+    await close();
+    expect(tool?.description).toContain('SNAPSHOT_SCHEDULES_DISABLED_BY_POLICY');
+    expect(tool?.description).toContain('not a promise');
+  });
 });
