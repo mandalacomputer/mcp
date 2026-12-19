@@ -1,6 +1,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
   APIError,
+  buildStoreNotEncrypted,
   clipboardWriteBusy,
   clipboardWriteBusyAdvice,
   codeAdvice,
@@ -16,6 +17,8 @@ import {
   pausedForUpdate,
   pausedForUpdateAdvice,
   platformSaid,
+  RateLimitError,
+  rateLimitAdvice,
   reasonAdvice,
   reasonKind,
   statusAdvice,
@@ -25,6 +28,8 @@ import {
   UnavailableError,
   UnreadableBodyError,
   unclassifiedConflict,
+  windowActionBusy,
+  windowActionBusyAdvice,
 } from './errors.js';
 
 /** A plain text result. */
@@ -331,13 +336,18 @@ export function errorLine(err: unknown): string {
  * create, start or resume refused before it was sent (`TRIAL_FULL`,
  * `TRIAL_UNAVAILABLE`), which did nothing either. And a clipboard write the
  * guest agent was too busy to take, which the platform documents as safe to
- * send again with the same text.
+ * send again with the same text, and a window action the host was too busy to
+ * send at all. A template build refused with `store_not_encrypted` is left to
+ * the code's own advice: nothing was sent.
  */
 export function unavailableAdvice(err: APIError): string | undefined {
   if (!(err instanceof UnavailableError)) return undefined;
   if (pausedForUpdate(err)) return pausedForUpdateAdvice(err.retryAfterMs);
   if (clipboardWriteBusy(err)) return clipboardWriteBusyAdvice(err.retryAfterMs);
+  if (windowActionBusy(err)) return windowActionBusyAdvice(err.retryAfterMs);
   if (trialUnavailable(err)) return trialUnavailableAdvice(err);
+  // The code's own advice, which knows nothing was sent: leave it to codeAdvice.
+  if (buildStoreNotEncrypted(err)) return undefined;
   return outcomeUnknownOn503(err)
     ? 'something this depends on could not answer right now, and THIS CHANGE MAY OR MAY NOT HAVE HAPPENED: a failure after the request was sent is answered the same way. Read the current state before sending it again — repeating a create, a command, a clone or a snapshot blind can do it twice'
     : 'something this depends on could not answer right now; the same request can be sent again shortly';
@@ -422,7 +432,10 @@ export function failed(
               ? undefined
               : reasonAdvice(err.reason)) ??
             (unclassifiedConflict(err) ? UNCLASSIFIED_CONFLICT_ADVICE : undefined))
-          : undefined))
+          : undefined) ??
+        // Last: a rate limit nothing above spoke for, including the edge's own
+        // 429 with no Retry-After, no headers and no body.
+        (err instanceof RateLimitError ? rateLimitAdvice(err) : undefined))
       : undefined;
   const line = advice ? `${withStatus} — ${advice}` : withStatus;
   const kept = err instanceof APIError ? keptWork(err.body) : undefined;

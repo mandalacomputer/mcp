@@ -308,6 +308,13 @@ const shapeNote = (width: number | undefined, s: Shape): string | undefined => {
   return `(the region ${at} of the screen, scaled by ${f}: to click on something in this picture, divide its position by ${f}, then add ${r.x} to x and ${r.y} to y)`;
 };
 
+/**
+ * What a screenshot that asked for a crop or a scale says when the answer named
+ * no capture and no capture size: the computer did not shape it.
+ */
+const UNSHAPED_NOTE =
+  'This computer did not crop or scale the picture: it is the whole screen at full size (macOS computers ignore region, scale, width, format and quality), so its positions are the coordinates click takes, with no offset or division.';
+
 /** The longest settle the screen after an action may ask for, in milliseconds. */
 export const MAX_SETTLE_MS = 5000;
 /** The platform's settle when none is given, in milliseconds. */
@@ -832,7 +839,7 @@ export const registerInput: Registrar = (server, session) => {
     {
       title: 'Screenshot the desktop',
       description:
-        'A picture of the screen, returned as an image with its capture name and original size when available. Fresh by default; give capture to crop the earlier frame you measured. Full-size capture pixels are the coordinates click, drag and scroll take; cropped or scaled pictures include a mapping. A saved frame of a suspended computer (served with fresh: false) is labelled as one: a downscaled picture of the screen as it was, not in click coordinates.',
+        'A picture of the screen, returned as an image with its capture name and original size when available. Fresh by default; give capture to crop the earlier frame you measured. Full-size capture pixels are the coordinates click, drag and scroll take; cropped or scaled pictures include a mapping. On a macOS computer the shaping parameters and capture are ignored: the picture is always the whole screen at full size, with no capture name. A saved frame of a suspended computer (served with fresh: false) is labelled as one: a downscaled picture of the screen as it was, not in click coordinates.',
       inputSchema: {
         ...idArg,
         width: z
@@ -842,7 +849,7 @@ export const registerInput: Registrar = (server, session) => {
           .max(3840)
           .optional()
           .describe(
-            'Scale the image down to this width before returning it. The coordinates you click with are still the full-size ones, so only use this to save context, and do your pointing on a full-size frame.',
+            'Scale the image down to this width before returning it. The coordinates you click with are still the full-size ones, so only use this to save context, and do your pointing on a full-size frame. Ignored on macOS computers, which return the whole screen at full size.',
           ),
         fresh: z
           .boolean()
@@ -855,7 +862,7 @@ export const registerInput: Registrar = (server, session) => {
           .regex(/^[a-f0-9]{16}$/)
           .optional()
           .describe(
-            'Reuse the capture name returned by an earlier screenshot of this computer, so a region is cut from the frame it was measured on. Omit fresh or set it to false. If the capture is no longer held, take a new screenshot without capture and remeasure the region; never reuse the old crop on an unseen frame.',
+            'Reuse the capture name returned by an earlier screenshot of this computer, so a region is cut from the frame it was measured on. Omit fresh or set it to false. If the capture is no longer held, take a new screenshot without capture and remeasure the region; never reuse the old crop on an unseen frame. Ignored on macOS computers, which return the whole screen at full size.',
           ),
         region: z
           .strictObject({
@@ -866,7 +873,7 @@ export const registerInput: Registrar = (server, session) => {
           })
           .optional()
           .describe(
-            "Crop to this rectangle of the capture. x, y, width and height are full-size capture pixels, measured before any scaling; use the returned capture size, which can differ from the computer record's resolution. Give capture to pin the crop to the frame you measured. A region outside it is refused rather than clipped. The picture that comes back starts at (0, 0), so add x and y to a position in it before clicking there.",
+            "Crop to this rectangle of the capture. x, y, width and height are full-size capture pixels, measured before any scaling; use the returned capture size, which can differ from the computer record's resolution. Give capture to pin the crop to the frame you measured. A region outside it is refused rather than clipped. The picture that comes back starts at (0, 0), so add x and y to a position in it before clicking there. Ignored on macOS computers, which return the whole screen at full size.",
           ),
         scale: z
           .number()
@@ -874,7 +881,7 @@ export const registerInput: Registrar = (server, session) => {
           .max(1)
           .optional()
           .describe(
-            'Shrink the picture by this factor, greater than 0 and at most 1: 0.5 halves both sides, a quarter of the pixels. Not with width. Divide a position in the smaller picture by this before clicking there.',
+            'Shrink the picture by this factor, greater than 0 and at most 1: 0.5 halves both sides, a quarter of the pixels. Not with width. Divide a position in the smaller picture by this before clicking there. Ignored on macOS computers, which return the whole screen at full size.',
           ),
         format: z
           .enum(['png', 'jpeg'])
@@ -1017,6 +1024,18 @@ export const registerInput: Registrar = (server, session) => {
         }
         if (
           capture !== undefined &&
+          shot.capture === undefined &&
+          shot.captureSize === undefined &&
+          shot.frame !== 'suspended'
+        ) {
+          // No capture headers at all: a computer that does not pin crops. A
+          // macOS computer ignores capture and answers with the whole screen.
+          return refused(
+            'The screenshot response did not confirm the requested capture: this computer does not support pinned crops (macOS computers ignore capture and region and return the whole screen, with no capture name). Nothing was returned. Take a plain screenshot without capture and point on it directly.',
+          );
+        }
+        if (
+          capture !== undefined &&
           (shot.capture !== capture || !shot.captureSize || shot.frame === 'suspended')
         ) {
           return refused(
@@ -1035,6 +1054,17 @@ export const registerInput: Registrar = (server, session) => {
             shot.contentType,
             `A SAVED FRAME of suspended computer ${id}${size ? `, ${size.width}x${size.height} pixels` : ''}: the screen as it was when it suspended, not the live screen, and not in the coordinates click takes. start_computer resumes it; screenshot again after that before pointing at anything.`,
           );
+        }
+        // No capture name and no capture size, on a picture that asked to be
+        // cropped or scaled: a computer that did not shape it. A macOS computer
+        // reads none of the shaping parameters and answers with the whole
+        // screen, so no offset or divisor applies to its positions.
+        if (
+          shot.capture === undefined &&
+          shot.captureSize === undefined &&
+          (region !== undefined || scale !== undefined || width !== undefined)
+        ) {
+          return image(shot.bytes, shot.contentType, UNSHAPED_NOTE);
         }
         return image(
           shot.bytes,

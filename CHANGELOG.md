@@ -14,6 +14,35 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Changed
+
+- `wait_for_event` on a macOS computer ends at once saying the computer runs
+  macOS and has no event stream, instead of suggesting an outdated host or a
+  watch-only key.
+- `window_action`: a 503 with reason `contention` is now reported as not sent
+  and safe to resend after the Retry-After, instead of an unknown outcome.
+- A 429 with no Retry-After and no platform body (the edge refusing before the
+  request reached the API) now tells the model nothing was done and to back
+  off, doubling the wait, instead of showing a bare `HTTP 429`. A 429 with a
+  Retry-After that nothing more specific explained names the wait.
+- `store_not_encrypted` on a template build (503) is reported as nothing sent
+  and no build started, a known outcome, not "may or may not have happened";
+  it is still not an immediate resend. The 409 advice now covers a create (the
+  same create may work once or twice, on another host) as well as a clone (the
+  source is unchanged; a later try may work). `build_template`'s description
+  says the same.
+- `screenshot` on a macOS computer, which ignores `width`, `scale`, `region`,
+  `format`, `quality` and `capture`: an answer with no capture name and no
+  capture size to a shaped request now says the picture is the whole screen
+  at full size, with no offset or division, rather than giving a crop or scale
+  mapping that does not apply; a pinned request answered that way says the
+  computer does not support pinned crops. The tool and parameter descriptions
+  say so.
+- `snapshot_schedule`: reading a schedule that is enabled while the account's
+  policy turns snapshot schedules off now says no automatic snapshots are
+  being taken (and when the switch is still reaching some hosts). The
+  description says `enabled` is the saved setting, not a promise.
+
 ## [0.35.1] - 2026-12-14
 
 ### Changed

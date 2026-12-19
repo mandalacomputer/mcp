@@ -215,7 +215,12 @@ cost apart. When the picture cannot be taken the action still happened, and
 the answer says why in place of the picture; when the action itself fails part
 way, the answer is the failure as before, with the picture of the screen as it
 stopped when the platform sends one. A macOS computer answers the full-size PNG
-only, and refuses a shaped picture before anything runs. `paste_text`,
+only, and refuses a shaped picture before anything runs. The standalone
+`screenshot` tool is different there: a macOS computer ignores `width`,
+`scale`, `region`, `format`, `quality` and `capture` rather than refusing them,
+and always answers with the whole screen as a PNG, so the tool says its
+positions are the coordinates `click` takes, with no offset or division.
+`paste_text`,
 `mouse_button` and `wait` have no spelling in a batch, so they do not take it:
 take a `screenshot` after them.
 
@@ -937,8 +942,8 @@ and `exec_poll` are still the answers there. `wait_for_event` refuses at once,
 naming what the computer *can* emit, when asked for something this guest will
 never produce.
 
-**The guest half is not one capability.** A Windows guest has no event stream at
-all. A Linux one whose hardware carries no terminal channel produces nothing the
+**The guest half is not one capability.** A Windows or macOS guest has no event
+stream at all. A Linux one whose hardware carries no terminal channel produces nothing the
 guest reports about itself. But `file.changed` runs against libc's own inotify
 calls and needs only that channel, while `window.*`, the clipboard and readiness
 also need the X bindings their desktop watcher is written against — so an older

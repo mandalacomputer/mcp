@@ -311,10 +311,53 @@ describe('screenshots', () => {
 
 describe('shaped screenshots', () => {
   let platform: ReturnType<typeof installFakePlatform>;
+  // A Linux computer names the capture a live picture was cut from and gives
+  // its size; a macOS one answers with neither (see the macOS case below).
+  let named = true;
   beforeEach(() => {
     platform = installFakePlatform();
+    named = true;
+    const base = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await base(input as never, init);
+      if (!new URL(String(input)).pathname.endsWith('/screenshot') || !response.ok) return response;
+      const type = response.headers.get('Content-Type') ?? 'image/png';
+      // Unnamed: neither header, even for a pinned request.
+      if (!named) return new Response(response.body, { headers: { 'Content-Type': type } });
+      if (response.headers.has('X-GC-Capture')) return response;
+      return new Response(response.body, {
+        headers: {
+          'Content-Type': type,
+          'X-GC-Capture': '0123456789abcdef',
+          'X-GC-Capture-Size': '1280x800',
+        },
+      });
+    }) as typeof fetch;
   });
   afterEach(() => platform.restore());
+
+  it('says a macOS picture is the whole screen rather than mapping a crop it ignored', async () => {
+    named = false;
+    const { call, close } = await connect();
+    const res = await call('screenshot', { region: { x: 10, y: 20, width: 30, height: 40 } });
+    await close();
+    expect(res.isError).toBeFalsy();
+    expect(textOf(res)).not.toContain('add 10 to its x');
+    expect(textOf(res)).toContain('whole screen at full size');
+  });
+
+  it('tells a pinned crop on a computer that names no capture to take a plain screenshot', async () => {
+    named = false;
+    const { call, close } = await connect();
+    const res = await call('screenshot', {
+      capture: '0123456789abcdef',
+      region: { x: 10, y: 20, width: 30, height: 40 },
+    });
+    await close();
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toContain('does not support pinned crops');
+    expect(textOf(res)).not.toContain('use its new capture name');
+  });
 
   const lastShot = () => [...platform.calls].reverse().find((c) => c.path.endsWith('/screenshot'));
 

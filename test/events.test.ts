@@ -810,6 +810,36 @@ describe('the socket underneath', () => {
     }
   });
 
+  it('refuses a macOS computer by naming its OS, not an old host or a watch-only key', async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = new URL(typeof input === 'string' ? input : input.toString());
+      if (url.host !== new URL(BASE).host) return real(input as never);
+      return new Response(
+        JSON.stringify({
+          id: 'vm-1',
+          status: 'running',
+          os: 'macos',
+          vnc: { url: 'wss://x', token: 't', view_token: 'v', view_url: 'wss://v' },
+        }),
+        { headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+    try {
+      const ev = fakeEvents();
+      const { call, close } = await connect({ webSocket: ev.factory });
+      const res = await call('wait_for_event', { timeout_s: 1 });
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toContain('macOS');
+      expect(textOf(res)).not.toContain('watch-only');
+      expect(textOf(res)).not.toContain('predate');
+      expect(ev.sockets).toHaveLength(0);
+      await close();
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   it('drops the stream when the computer is deleted', async () => {
     const { call, close, ev } = await attach({ ready: false });
     ev.last().send(frame('window.opened', { id: '0x1' }, 'cur-1'));

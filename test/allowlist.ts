@@ -740,10 +740,10 @@ export const ALLOWED = new Set(V1_ROUTES.map(key));
  * be exercised; parameter exceptions stay separate.
  */
 export const UNIMPLEMENTED = new Set<string>([
-  // The account's policy switches, new on the platform. Not offered as tools:
-  // an owner decides them in the dashboard, and a model should not be the one
-  // switching an account's own restrictions on or off.
-  'GET account/policy',
+  // Changing the account's policy switches. Not offered as a tool: an owner
+  // decides them in the dashboard, and a model should not be the one switching
+  // an account's own restrictions on or off. The read is reached by
+  // snapshot_schedule, to say when the policy has turned schedules off.
   'PATCH account/policy',
   // The audit log's export (platform OPL-7136): CSV or JSON Lines for a file,
   // not a model's context. list_audit_log reads the same entries a page at a

@@ -352,7 +352,12 @@ export function codeAdvice(err: APIError): string | undefined {
   // Each code on the one status the platform sends it with. The same code on
   // another status is not the refusal this advice describes, and the status's
   // own advice — a 401 to 405 is never a retry — is left to speak.
-  if (CODE_STATUS[err.code ?? ''] !== err.status) return undefined;
+  const statuses = CODE_STATUS[err.code ?? ''];
+  if (
+    statuses === undefined ||
+    !(Array.isArray(statuses) ? statuses : [statuses]).includes(err.status)
+  )
+    return undefined;
   // The word first, as in isTransient: a reason this version knows, beside any
   // code but WORKSPACE_MOVING (whose advice reads the word itself), is the
   // more specific answer, and its own advice is given instead.
@@ -395,9 +400,12 @@ export function codeAdvice(err: APIError): string | undefined {
     case 'MACOS_PLAN_REQUIRED':
       return 'this computer runs macOS, which runs only on pay as you go or the Internal plan, and this account is on another plan (the sentence says which). Nothing was done: the computer was not started, restored or resumed, and neither retrying nor waiting changes that until the plan changes: say that a macOS computer needs pay as you go, or that support can help';
     case 'store_not_encrypted':
-      // A platform-wide rule on making a new computer or copy (create, clone,
-      // template build), not an account setting.
-      return 'new computers are made only on hosts verified as encrypting their storage, and what this would be made from is on a host that is not verified right now. Nothing was done: no computer or copy was made, and the source is unchanged and can still be used where it is. Sending it again at once gets the same answer; a later try may work once that host is verified again, so say so rather than retrying in a loop, and the user can contact support';
+      // A platform-wide rule on making a new computer or copy, not an account
+      // setting. A build answers it 503, a create or clone 409, and the error
+      // does not say which call it came from, so the 409 advice covers both.
+      if (err.status === 503)
+        return 'no builder verified as encrypting its storage is taking builds right now. Nothing was sent and no build started; a later try may work, so say so rather than retrying in a loop';
+      return 'new computers and copies are made only on hosts verified as encrypting their storage, and the host involved could not verify that just now. Nothing was done: no computer or copy was made. After create_computer, the computer was refused on the host it was placed on, and sending the same create again (same idempotency key) may work, because it can be placed on another host; try once or twice, not in a loop. After a clone of a computer or a snapshot, the source is unchanged and still usable where it is, but its host is the one not verified, so sending it again at once gets the same answer; a later try may work once that host is verified again: say so, and the user can contact support';
     case 'MFA_REQUIRED':
       return 'this account requires two-factor authentication, and the person this key acts as has not set it up. It is not a role, a suspension or anything wrong with the computer, and neither retrying nor another key for the same person changes it: tell the user to set it up in the dashboard under Settings, Security, after which the same key works. It can be decided partway through a call, so check what already took effect before repeating anything that writes';
     case 'AGENT_DISABLED_BY_POLICY':
@@ -465,8 +473,11 @@ const CODE_OVER_REASON: ReadonlySet<string> = new Set([
   'SNAPSHOT_SCHEDULES_DISABLED_BY_POLICY',
 ]);
 
-/** The status each code in {@link codeAdvice} arrives with. */
-const CODE_STATUS: Readonly<Record<string, number>> = {
+/**
+ * The status each code in {@link codeAdvice} arrives with, or the statuses
+ * where one code means two documented refusals.
+ */
+const CODE_STATUS: Readonly<Record<string, number | readonly number[]>> = {
   LABEL_TAKEN: 409,
   PUBLIC_ACCESS_REQUIRES_PLAN: 402,
   PUBLIC_URL_LIMIT: 409,
@@ -481,7 +492,8 @@ const CODE_STATUS: Readonly<Record<string, number>> = {
   STORAGE_OVER_PLAN: 402,
   MACOS_LICENCE_REQUIRED: 403,
   MACOS_PLAN_REQUIRED: 403,
-  store_not_encrypted: 409,
+  // 409 on a create or clone; 503 on a template build, where nothing was sent.
+  store_not_encrypted: [409, 503],
   MFA_REQUIRED: 403,
   AGENT_DISABLED_BY_POLICY: 403,
   SNAPSHOT_SCHEDULES_DISABLED_BY_POLICY: 403,
@@ -1208,14 +1220,37 @@ const REPEATABLE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
  * platform answers that one before anything starts, so its outcome is known —
  * nothing happened. Nor a clipboard write the guest agent was too busy to take
  * ({@link clipboardWriteBusy}): the text may have landed, but the platform
- * documents sending the same text again as safe either way.
+ * documents sending the same text again as safe either way. Nor a window
+ * action the host was too busy to send ({@link windowActionBusy}), which never
+ * reached the computer, nor a build refused for want of a verified builder
+ * ({@link buildStoreNotEncrypted}), which sent nothing.
  */
 export function outcomeUnknownOn503(err: unknown): boolean {
   return (
     err instanceof UnavailableError &&
     !pausedForUpdate(err) &&
     !clipboardWriteBusy(err) &&
+    !windowActionBusy(err) &&
+    !buildStoreNotEncrypted(err) &&
     !(err.method && REPEATABLE_METHODS.has(err.method))
+  );
+}
+
+/**
+ * Whether this is a template build refused because no builder verified as
+ * encrypting its storage is taking builds: a `503` whose body carries
+ * `code: "store_not_encrypted"` at the top level beside a string `error`.
+ *
+ * Nothing was sent, no build started or counts as running, and nothing was
+ * charged, so its outcome is known. It does not clear in a moment, so
+ * {@link isTransient} still says no to it: a later try may work.
+ */
+export function buildStoreNotEncrypted(err: unknown): boolean {
+  if (!(err instanceof UnavailableError) || err.status !== 503) return false;
+  return (
+    record(err.body) &&
+    err.body.code === 'store_not_encrypted' &&
+    typeof err.body.error === 'string'
   );
 }
 
@@ -1282,6 +1317,61 @@ export function clipboardWriteBusy(err: unknown): boolean {
     record(err.body) &&
     err.body.reason === 'contention'
   );
+}
+
+/** `computers/{id}/windows/{window}`, not `windows/events`, with or without a leading slash or a query. */
+const WINDOW_ACTION_PATH = /^\/?computers\/[^/?#]+\/windows\/[^/?#]+(?:[?#].*)?$/;
+
+/**
+ * Whether this is a window action refused because the host was too busy to
+ * send it to the computer: a `503` to `POST computers/{id}/windows/{window}`
+ * whose body carries `reason: "contention"` at the top level beside a string
+ * `error`.
+ *
+ * The platform documents that the action was not sent, so nothing changed and
+ * sending the same call again after the `Retry-After` is safe. Narrowed to the
+ * route for the reason {@link clipboardWriteBusy} is.
+ */
+export function windowActionBusy(err: unknown): boolean {
+  if (!(err instanceof UnavailableError) || err.status !== 503) return false;
+  return (
+    err.method === 'POST' &&
+    err.path !== undefined &&
+    WINDOW_ACTION_PATH.test(err.path) &&
+    !/^\/?computers\/[^/?#]+\/windows\/events(?:[?#].*)?$/.test(err.path) &&
+    record(err.body) &&
+    err.body.reason === 'contention' &&
+    typeof err.body.error === 'string'
+  );
+}
+
+/** What to tell a model about a {@link windowActionBusy} refusal. */
+export function windowActionBusyAdvice(retryAfterMs: number | undefined): string {
+  return `the host was too busy to send this window action to the computer just then, so it was NOT sent and nothing changed. This clears in about a second: send the same call again ${retryWait(retryAfterMs)}`;
+}
+
+/**
+ * What to tell a model about a {@link RateLimitError} nothing more specific
+ * spoke for, or `undefined`. A 429 with no `Retry-After` and no platform JSON
+ * is the edge's own: refused before the request reached the API, so nothing
+ * was done.
+ *
+ * Nothing for a body that records a run (steps, usage, a cost, a thread): a
+ * model provider's limit relayed after a run acted, where sending the same
+ * call again repeats steps already taken and billed.
+ */
+export function rateLimitAdvice(err: RateLimitError): string | undefined {
+  const body = err.body;
+  if (
+    record(body) &&
+    RUN_RECORD_FIELDS.some((field) => body[field] !== undefined && body[field] !== null)
+  )
+    return undefined;
+  if (err.retryAfterMs !== undefined)
+    return `a rate limit, which clears with time. Send the same call again ${retryWait(err.retryAfterMs)}`;
+  if (err.body === undefined || err.body === null || typeof err.body === 'string')
+    return 'a rate limit applied before the request reached the API, so nothing was done and the same call is safe to send again. It counts requests or connections from this address, which can be shared with other clients, or from inside a computer with the other computers on its host. Wait before retrying and double the wait each time (1, 2, 4, 8 seconds…); do not retry at once';
+  return 'a rate limit, which clears with time. Wait before sending the same call again, doubling the wait if it is refused again';
 }
 
 /**
@@ -2027,6 +2117,9 @@ export function isTransient(err: unknown): boolean {
   // is known — nothing started — and outcomeUnknownOn503 says so (OPL-6094).
   // So is a clipboard write the guest agent was too busy to answer: the
   // platform documents resending the same text as safe (clipboardWriteBusy).
+  // A build refused for want of a verified builder sent nothing, but does not
+  // clear in a moment: a known outcome, not an immediate resend.
+  if (buildStoreNotEncrypted(err)) return false;
   if (err instanceof UnavailableError) return !outcomeUnknownOn503(err);
   // The platform's own word, ahead of the types below, because it is the more
   // specific answer and it is the one that tells the 409 that never clears from
