@@ -26,8 +26,9 @@ On Node 20, MCP can use an existing saved profile or an environment key.
 The TypeScript CLI guides you through browser approval and saves an API key in
 `~/.mandala/credentials.json`. MCP only reads that file; it never issues or
 approves a device, writes credentials, or starts login automatically. The
-Python distribution also provides a `mandala` command; use the TypeScript
-CLI for `login`.
+Python distribution installs a separate `mandala-py` command, which has no
+`login`; create the saved profile with the TypeScript CLI's `mandala login`
+(for example `npx -y mandala-computer login`).
 
 To select a separate profile and workspace:
 

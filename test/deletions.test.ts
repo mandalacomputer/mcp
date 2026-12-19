@@ -156,13 +156,15 @@ describe('a deletion the platform only accepted', () => {
   }, 15_000);
 
   it('reads a row still in its ordinary state as work that has not reached it', async () => {
-    // The shape the one conflict that arrives AFTER the 202 leaves behind: a
-    // dependent that is itself being deleted cannot be detached, so this
-    // deletion waits for that one. The row stays exactly as it was.
+    // Either still detaching dependents, or failed before marking the row (a
+    // dependent that is itself being deleted cannot be detached). Nothing
+    // retries a failed one, so the advice is to call delete_snapshot again.
     const { res } = await del([() => listing([ROW])], { timeout_s: 5 });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toContain('reading "durable"');
     expect(textOf(res)).toContain('dependent');
+    expect(textOf(res)).toContain('Nothing retries a failed one: call delete_snapshot again');
+    expect(textOf(res)).not.toContain('waits for that one');
     expect(textOf(res)).not.toContain('Deleted snapshot');
   }, 15_000);
 

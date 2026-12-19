@@ -71,6 +71,33 @@ are wording changes, and they are behaviour changes in the way that matters.
   arrive once the desktop is up; a Windows computer is refused.
 - README: computers are Linux unless the account has been granted macOS (on
   request) or Windows (by an administrator's grant); no plan includes either.
+- `stop_computer` says a graceful stop can be refused with a 409 (reason
+  `contention`) when another operation is still holding the computer, that
+  nothing was stopped then, and that `force` gets past it; it no longer says
+  an ordinary stop always ends stopped.
+- `exec` and the server instructions say `background: true` is Linux only
+  (Windows and macOS computers refuse it, and retrying does not help), and
+  that a `cwd` the shell cannot enter gives exit code 1 on macOS rather than
+  127.
+- `open_url` says it works only on Linux computers and how to open a page on
+  a Mac instead.
+- `type_text` says typing on a macOS computer is ASCII only, and `type_text`
+  and `paste_text` say `paste_text` is not available on macOS.
+- `delete_snapshot`, when the row is still in its earlier state after the
+  wait, says the deletion may have failed with nothing destroyed and that
+  nothing retries it, so call `delete_snapshot` again; it no longer says the
+  platform retries every stalled row itself or that the deletion waits for a
+  dependent on its own.
+- `write_file_chunk` and `get_file_upload` say a 404 saying the upload or
+  destination directory does not exist means a missing folder or lost
+  staging, to be restarted at offset 0, rather than an older host.
+- `clone_snapshot` says a snapshot of a macOS computer is always a disk
+  snapshot whose clone ends stopped, that `memory: true` for it is refused
+  with a 422, and that one taken on a macOS release the host no longer offers
+  is refused with a 409 `template_unavailable`.
+- The README names the Python distribution's command correctly (`mandala-py`,
+  which has no `login`).
+
 
 ## [0.35.1] - 2026-12-14
 

@@ -49,8 +49,20 @@ describe('stop_computer', () => {
     expect(stop?.description).toContain('forced off by the platform');
     const force = (stop?.inputSchema.properties?.force as { description?: string } | undefined)
       ?.description;
-    expect(force).toContain('only saves those 45 seconds');
+    expect(force).toContain('skip those 45 seconds');
     expect(force).not.toMatch(/second attempt|refuse the polite stop/);
+  });
+
+  // A graceful stop that finds another operation still holding the computer is
+  // refused with 409 reason contention and stops nothing; `force` is the way past it.
+  it('says a graceful stop can be refused for contention, and force gets past it', async () => {
+    const stop = (await tools()).byName.get('stop_computer');
+    expect(stop?.description).toContain('refused with 409 reason contention');
+    expect(stop?.description).toContain('nothing was stopped and the computer is still running');
+    expect(stop?.description).not.toContain('always ends stopped');
+    const force = (stop?.inputSchema.properties?.force as { description?: string } | undefined)
+      ?.description;
+    expect(force).toContain('refused with 409 reason contention');
   });
 });
 

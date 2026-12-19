@@ -3612,6 +3612,12 @@ describe('the tools our own prose tells a model to call', () => {
     // build_template names it: the code a build refused for want of a builder
     // verified as encrypting its storage carries. A refusal code, not a tool.
     'store_not_encrypted',
+    // exec, open_url and clone_snapshot name them: the reason and codes a
+    // macOS computer is refused with, and the code a clone of a macOS snapshot
+    // from a release the host no longer offers is refused with. Not tools.
+    'unsupported_on_macos',
+    'not_supported_on_macos',
+    'template_unavailable',
     // Parameters and response fields we name in prose, on purpose.
     'computer_id',
     'allow_partial',
