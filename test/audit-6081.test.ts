@@ -429,8 +429,13 @@ describe('the audit’s wording fixes', () => {
     expect(del).toContain('Webhook subscriptions confined to the workspace');
     expect(del).toContain('account-wide subscriptions are not affected');
     const chunk = tools.find((t) => t.name === 'write_file_chunk')?.description ?? '';
-    expect(chunk).toContain('A 404 from an older host');
+    expect(chunk).toContain('the destination\u2019s parent folder is missing');
+    expect(chunk).toContain('this upload_id has no staging left');
+    expect(chunk).toContain('start again at offset 0');
     expect(chunk).toContain('do not resend the chunk through write_file');
+    const status = tools.find((t) => t.name === 'get_file_upload')?.description ?? '';
+    expect(status).toContain('start the upload again at offset 0');
+    expect(status).not.toContain('Missing uploads return 404');
   });
 
   it('has advice for every permanent word, stale_capture included', () => {

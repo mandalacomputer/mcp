@@ -975,7 +975,7 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
     {
       title: 'Fork a snapshot into a new computer',
       description:
-        'Build a new computer from a snapshot, leaving the original untouched. This is the fork half of snapshot-and-fork, and the only thing that works on an orphaned snapshot. A MEMORY snapshot is resumed: the copy comes up running the captured session, and is given its own MAC, address, hostname, machine ID, SSH host keys and desktop password before its network comes up, so it runs beside its source; if that fails it is left stopped, and starting it cold-boots its disk. Pass memory: false to build it from the disk alone instead. A clone built from a DISK — a disk snapshot, memory: false, or a memory snapshot the platform did not resume — comes back building and ends its build STOPPED: start it with start_computer once the build finishes (wait_for_operation on its operation). A memory snapshot of a computer that held SECRETS is resumed only with inherit_secrets: true, and then the copy HOLDS THE SAME CREDENTIALS as the computer it came from; without it the clone is built from the disk and this tool says so.',
+        'Build a new computer from a snapshot, leaving the original untouched. This is the fork half of snapshot-and-fork, and the only thing that works on an orphaned snapshot. A MEMORY snapshot is resumed: the copy comes up running the captured session, and is given its own MAC, address, hostname, machine ID, SSH host keys and desktop password before its network comes up, so it runs beside its source; if that fails it is left stopped, and starting it cold-boots its disk. Pass memory: false to build it from the disk alone instead. A clone built from a DISK — a disk snapshot, memory: false, or a memory snapshot the platform did not resume — comes back building and ends its build STOPPED: start it with start_computer once the build finishes (wait_for_operation on its operation). A snapshot of a macOS computer is always a disk snapshot, and its clone ends its build stopped. Do not pass memory: true for it (refused with 422). A macOS snapshot taken on a macOS release the host no longer offers is refused with 409 code template_unavailable; nothing is created and retrying does not help. A memory snapshot of a computer that held SECRETS is resumed only with inherit_secrets: true, and then the copy HOLDS THE SAME CREDENTIALS as the computer it came from; without it the clone is built from the disk and this tool says so.',
       inputSchema: {
         snapshot_id: z.string(),
         name: z.string().optional().describe('A name for the new computer.'),
@@ -983,7 +983,7 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
           .boolean()
           .optional()
           .describe(
-            'Memory snapshots only. false builds the new computer from the disk alone, and it ends its build stopped, to be started with start_computer; omitted or true resumes the captured session.',
+            'Memory snapshots only: false builds the new computer from the disk alone, and it ends its build stopped, to be started with start_computer; omitted or true resumes the captured session. Ignored for a Linux disk snapshot. A macOS snapshot holds no memory: leave this out or send false, because true is refused with 422 (code not_supported_on_macos) and nothing is created.',
           ),
         inherit_secrets: z
           .boolean()
@@ -1115,7 +1115,9 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
         // How to follow it by hand, said wherever this hands back with the
         // deletion still running. The polarity is the whole of it and it is the
         // opposite of a capture's: there is no state that means deleted, so the
-        // row GOING is the finish, and a row that stays is one that stalled.
+        // row GOING is the finish. A row that stays reading `deleting` stalled
+        // and is retried by the platform; one that stays in its earlier state
+        // may have failed with nothing destroyed, and only another call retries it.
         // `include_unfinished` is not a nicety either — the platform marks a
         // half-finished deletion `deleting` and leaves that state out of a bare
         // listing, so without the flag a stalled deletion looks exactly like a
@@ -1123,7 +1125,10 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
         const byHand =
           `Poll list_snapshots with include_unfinished: true and watch for ${snapshot_id} to stop being ` +
           `listed — its absence is the deletion having finished, and there is no state that means deleted. ` +
-          `A row that STAYS is one that stalled; the platform retries those itself every fifteen minutes.`;
+          `A row that stays reading "deleting" finishes without you (the platform retries a stalled one itself, ` +
+          `about every fifteen minutes). A row that stays in its earlier state may have failed with nothing ` +
+          `destroyed, and nothing retries that: call delete_snapshot again. That is safe: a conflict means an ` +
+          `earlier deletion is still working, and an accepted call is a fresh attempt.`;
         let accepted: unknown;
         try {
           accepted = await api.send('DELETE', P.snapshot(snapshot_id));
@@ -1252,9 +1257,9 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
           }
           // Still listed. Three different things that can mean, and they are not
           // one sentence: the platform could not be asked, the deletion got part
-          // way and stalled, or it never got started on — which is the shape the
-          // one conflict that arrives AFTER the 202 leaves behind, a dependent
-          // that is itself being deleted and so cannot be detached.
+          // way and stalled, or it has not marked the row yet — still detaching
+          // dependents, or failed with nothing destroyed (a dependent that is
+          // itself being deleted cannot be detached), which nothing retries.
           return refused(
             blocked
               ? `Gave up watching after ${timeout_s}s; the platform could not be asked whether ${snapshot_id} ` +
@@ -1265,10 +1270,12 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
                   `platform retries a stalled deletion itself every fifteen minutes — so this usually needs ` +
                   `watching rather than repeating. ${byHand}`
                 : `${snapshot_id} is still listed after ${timeout_s}s${seen ? `, reading "${seen}"` : ''} — ` +
-                  `the deletion has not reached the point of marking it "${DELETING}". That is what a big ` +
-                  `chain looks like early on, and it is also what the one conflict that arrives after the ` +
-                  `deletion is accepted looks like: a dependent snapshot that is ITSELF being deleted cannot ` +
-                  `be detached, so this one waits for that one. Nothing was destroyed either way. ${byHand}`,
+                  `the deletion has not reached the point of marking it "${DELETING}". Either it is still ` +
+                  `detaching dependents, as a big chain does early on, or it failed without destroying ` +
+                  `anything (for example because a dependent snapshot is itself being deleted and cannot be ` +
+                  `detached). Nothing retries a failed one: call delete_snapshot again — a conflict means ` +
+                  `it is still running and should be watched, and an accepted call starts a new attempt. If ` +
+                  `a dependent is being deleted, wait for that row to disappear, then delete this one again. ${byHand}`,
             accepted,
           );
         } finally {
