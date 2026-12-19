@@ -9,6 +9,8 @@ import {
   pausedForUpdateAdvice,
   RateLimitError,
   rateLimitAdvice,
+  retryWait,
+  usableRetryAfter,
 } from '../errors.js';
 import { apiErrorMessage, errorMetadata, failed, originWording, refused, said } from '../format.js';
 import * as P from '../paths.js';
@@ -160,11 +162,15 @@ const EDGE_CUT = {
  * records work). Anything else — no body, a body that could not be read, or one
  * too large to keep as JSON — cannot show that no run took steps: the
  * platform's run-failure envelope may be exactly what was lost. So it never
- * says nothing was done.
+ * says nothing was done. A Retry-After the answer carried is the wait to name;
+ * the doubling back-off is only for an answer that named none.
  */
 function chatRateLimitAdvice(error: RateLimitError): string | undefined {
   if (isRecord(error.body)) return rateLimitAdvice(error);
-  return 'a rate limit. This answer carried no readable record of the run, so a run may already have taken steps that changed the computer and were billed: take a screenshot to see what took effect before sending the task again, and wait first, doubling the wait each time it is refused (1, 2, 4, 8 seconds…)';
+  const wait = usableRetryAfter(error.retryAfterMs)
+    ? `send it only ${retryWait(error.retryAfterMs)}`
+    : 'wait first, doubling the wait each time it is refused (1, 2, 4, 8 seconds…)';
+  return `a rate limit. This answer carried no readable record of the run, so a run may already have taken steps that changed the computer and were billed: take a screenshot to see what took effect before sending the task again, and ${wait}`;
 }
 
 /** A 524 with no JSON record body is the edge's cut, not the platform's answer. */

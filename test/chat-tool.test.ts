@@ -354,6 +354,36 @@ describe('flat and nested chat failures', () => {
     expect(text(result)).toContain('take a screenshot');
   });
   it.each([
+    ['an empty body', () => new Response('', { status: 429, headers: { 'retry-after': '60' } })],
+    [
+      'a body whose read failed part way',
+      () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"error":{'));
+              controller.error(new Error('connection reset'));
+            },
+          }),
+          { status: 429, headers: { 'retry-after': '60' } },
+        ),
+    ],
+  ])('names the Retry-After on an unreadable chat 429 with %s', async (_, response) => {
+    const previous = globalThis.fetch;
+    globalThis.fetch = async (...args) => {
+      await previous(...args);
+      return response();
+    };
+    const result = await connection.call('run_agent_chat', task);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('HTTP 429');
+    expect(text(result)).toContain('after 60 seconds');
+    expect(text(result)).not.toContain('1, 2, 4, 8');
+    expect(text(result)).not.toContain('nothing was done');
+    expect(text(result)).not.toContain('same call is safe');
+    expect(text(result)).toContain('take a screenshot');
+  });
+  it.each([
     ['a nested run envelope', { error: { message: 'model API: 429 rate_limit_error' } }],
     [
       'a flat body that records steps',

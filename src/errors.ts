@@ -1439,13 +1439,18 @@ export function clipboardWriteBusyAdvice(retryAfterMs: number | undefined): stri
 }
 
 /** "after N seconds", from a Retry-After, or a short wait where none is usable. */
-function retryWait(retryAfterMs: number | undefined): string {
+/** Whether a Retry-After reading is a wait that can be named: finite and not negative. */
+export function usableRetryAfter(retryAfterMs: number | undefined): retryAfterMs is number {
+  return retryAfterMs !== undefined && Number.isFinite(retryAfterMs) && retryAfterMs >= 0;
+}
+
+/** The wait a Retry-After names, as "after N seconds, ..." (or a short wait when none is usable). */
+export function retryWait(retryAfterMs: number | undefined): string {
   // Anything that is not a usable wait — absent, NaN, infinite or negative — is
   // said as no wait named, never as "NaN seconds".
-  const seconds =
-    retryAfterMs === undefined || !Number.isFinite(retryAfterMs) || retryAfterMs < 0
-      ? undefined
-      : Math.max(1, Math.ceil(retryAfterMs / 1000));
+  const seconds = usableRetryAfter(retryAfterMs)
+    ? Math.max(1, Math.ceil(retryAfterMs / 1000))
+    : undefined;
   return seconds === undefined
     ? 'after a short wait (the answer did not say how long)'
     : `after ${seconds} second${seconds === 1 ? '' : 's'}, the Retry-After the platform named`;

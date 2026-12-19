@@ -31,7 +31,8 @@ are wording changes, and they are behaviour changes in the way that matters.
   gets no resend advice, and one with no readable body (empty, cut off while
   reading, or too large to read as JSON) is never called safe to resend: it
   says a run may already have taken billed steps, to take a screenshot before
-  sending the task again, and to back off.
+  sending the task again, and to wait the Retry-After it carried (backing off,
+  doubling the wait, only when it named none).
 - `store_not_encrypted` on a template build (503) is reported as nothing sent
   and no build started, a known outcome, not "may or may not have happened";
   it is still not an immediate resend. The 409 advice now covers a create (the
