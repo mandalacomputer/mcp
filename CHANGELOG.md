@@ -26,8 +26,12 @@ are wording changes, and they are behaviour changes in the way that matters.
   off, doubling the wait, instead of showing a bare `HTTP 429`. A 429 with a
   Retry-After that nothing more specific explained names the wait. This
   applies to every tool, including the account and listing tools (`whoami`,
-  `list_workspaces`, `list_runs` and the like) and `run_agent_chat`; a chat
-  429 whose body records a run that may have acted still gets no resend advice.
+  `get_account`, `list_workspaces`, `list_runs` and the like). On
+  `run_agent_chat` a 429 whose body records a run that may have acted still
+  gets no resend advice, and one with no readable body (empty, cut off while
+  reading, or too large to read as JSON) is never called safe to resend: it
+  says a run may already have taken billed steps, to take a screenshot before
+  sending the task again, and to back off.
 - `store_not_encrypted` on a template build (503) is reported as nothing sent
   and no build started, a known outcome, not "may or may not have happened";
   it is still not an immediate resend. The 409 advice now covers a create (the

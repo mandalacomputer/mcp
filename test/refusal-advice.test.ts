@@ -140,7 +140,7 @@ describe('a 429 with nothing but its status, through a helper that rebuilds the 
     expect(text).not.toContain('same call is safe');
   });
 
-  it('reaches the model from whoami', async () => {
+  it.each(['whoami', 'get_account'])('reaches the model from %s', async (tool) => {
     const real = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = new URL(typeof input === 'string' ? input : input.toString());
@@ -149,7 +149,7 @@ describe('a 429 with nothing but its status, through a helper that rebuilds the 
     }) as typeof fetch;
     try {
       const { call, close } = await connect();
-      const res = await call('whoami', {});
+      const res = await call(tool, {});
       expect(res.isError).toBe(true);
       expect(textOf(res)).toContain('HTTP 429');
       expect(textOf(res)).toContain('double the wait');

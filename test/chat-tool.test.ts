@@ -311,7 +311,47 @@ describe('flat and nested chat failures', () => {
     const result = await connection.call('run_agent_chat', task);
     expect(result.isError).toBe(true);
     expect(text(result)).toContain('HTTP 429');
-    expect(text(result)).toContain('double the wait');
+    expect(text(result)).toContain('doubling the wait');
+    expect(text(result)).toContain('take a screenshot');
+    expect(text(result)).not.toContain('nothing was done');
+    expect(text(result)).not.toContain('same call is safe');
+  });
+  it.each([
+    [
+      'a body whose read failed part way',
+      () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"error":{'));
+              controller.error(new Error('connection reset'));
+            },
+          }),
+          { status: 429 },
+        ),
+    ],
+    [
+      'a run envelope too large to keep as JSON',
+      () =>
+        new Response(
+          JSON.stringify({
+            error: { message: 'model API: 429', steps: [{ n: 1 }], pad: 'x'.repeat(1_100_000) },
+          }),
+          { status: 429, headers: { 'content-type': 'application/json' } },
+        ),
+    ],
+  ])('never calls a chat 429 with %s safe to resend', async (_, response) => {
+    const previous = globalThis.fetch;
+    globalThis.fetch = async (...args) => {
+      await previous(...args);
+      return response();
+    };
+    const result = await connection.call('run_agent_chat', task);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('HTTP 429');
+    expect(text(result)).not.toContain('nothing was done');
+    expect(text(result)).not.toContain('same call is safe');
+    expect(text(result)).toContain('take a screenshot');
   });
   it.each([
     ['a nested run envelope', { error: { message: 'model API: 429 rate_limit_error' } }],

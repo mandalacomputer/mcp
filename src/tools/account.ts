@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { APIError } from '../errors.js';
+import { APIError, RateLimitError } from '../errors.js';
 import { failed, originWording, said, unavailableAdvice } from '../format.js';
 import * as P from '../paths.js';
 import { count, label, metadata, metadataCall } from './directory.js';
@@ -472,6 +472,9 @@ export const registerAccount: Registrar = (server, session) => {
             // 521-523, 525 and 526 keep their class, so the shared refusal
             // gives the SDKs' wording rather than the body's.
             if (originWording(error) !== undefined) throw error;
+            // A rate limit keeps its class too, so the shared refusal still
+            // carries the back-off advice the rebuilt error would lose.
+            if (error instanceof RateLimitError) throw error;
             const refusal = z.object({ error: label.optional() }).safeParse(error.body);
             throw new APIError(
               refusal.success && refusal.data.error
