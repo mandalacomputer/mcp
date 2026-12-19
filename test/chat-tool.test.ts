@@ -302,6 +302,32 @@ describe('flat and nested chat failures', () => {
     expect(text(result)).not.toContain('x'.repeat(5000));
     expect(text(result).length).toBeLessThan(6000);
   });
+  it('tells the model to back off from an edge 429 with no body', async () => {
+    const previous = globalThis.fetch;
+    globalThis.fetch = async (...args) => {
+      await previous(...args);
+      return new Response('', { status: 429 });
+    };
+    const result = await connection.call('run_agent_chat', task);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('HTTP 429');
+    expect(text(result)).toContain('double the wait');
+  });
+  it.each([
+    ['a nested run envelope', { error: { message: 'model API: 429 rate_limit_error' } }],
+    [
+      'a flat body that records steps',
+      { error: 'model API: 429 rate_limit_error', steps: [{ n: 1, detail: 'clicked once' }] },
+    ],
+  ])('gives no resend advice for a chat 429 carrying %s', async (_, body) => {
+    answer(body, 429);
+    const result = await connection.call('run_agent_chat', task);
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('HTTP 429');
+    expect(text(result)).not.toContain('double the wait');
+    expect(text(result)).not.toContain('which clears with time');
+    expect(text(result)).not.toContain('same call is safe');
+  });
   it.each([401, 403, 402, 429, 503])(
     'preserves actual HTTP %i despite conflicting nested code and retained billed work',
     async (status) => {

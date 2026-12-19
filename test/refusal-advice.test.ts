@@ -8,6 +8,7 @@ import {
   outcomeUnknownOn503,
 } from '../src/errors.js';
 import { failed } from '../src/format.js';
+import { metadataCall } from '../src/tools/directory.js';
 import { BASE, connect } from './harness.js';
 
 // Refusals whose meaning lives in the route or the body rather than the status:
@@ -102,6 +103,53 @@ describe('a 429 with nothing but its status', () => {
     try {
       const { call, close } = await connect();
       const res = await call('list_computers', {});
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toContain('HTTP 429');
+      expect(textOf(res)).toContain('double the wait');
+      await close();
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+});
+
+describe('a 429 with nothing but its status, through a helper that rebuilds the error', () => {
+  it('keeps the back-off sentence in metadataCall', async () => {
+    const err = errorForStatus(429, 'HTTP 429', undefined, undefined, {
+      method: 'GET',
+    }) as APIError;
+    const text = textOf(
+      await metadataCall(async () => {
+        throw err;
+      }),
+    );
+    expect(text).toContain('HTTP 429');
+    expect(text).toContain('double the wait');
+  });
+
+  it('keeps the ordinary rate-limit sentence for a 429 with a JSON body', async () => {
+    const err = errorForStatus(429, 'Slow down', { error: 'Slow down' }, undefined, {
+      method: 'GET',
+    }) as APIError;
+    const text = textOf(
+      await metadataCall(async () => {
+        throw err;
+      }),
+    );
+    expect(text).toContain('a rate limit, which clears with time');
+    expect(text).not.toContain('same call is safe');
+  });
+
+  it('reaches the model from whoami', async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = new URL(typeof input === 'string' ? input : input.toString());
+      if (url.host !== new URL(BASE).host) return real(input as never);
+      return new Response('', { status: 429 });
+    }) as typeof fetch;
+    try {
+      const { call, close } = await connect();
+      const res = await call('whoami', {});
       expect(res.isError).toBe(true);
       expect(textOf(res)).toContain('HTTP 429');
       expect(textOf(res)).toContain('double the wait');

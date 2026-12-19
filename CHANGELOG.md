@@ -24,7 +24,10 @@ are wording changes, and they are behaviour changes in the way that matters.
 - A 429 with no Retry-After and no platform body (the edge refusing before the
   request reached the API) now tells the model nothing was done and to back
   off, doubling the wait, instead of showing a bare `HTTP 429`. A 429 with a
-  Retry-After that nothing more specific explained names the wait.
+  Retry-After that nothing more specific explained names the wait. This
+  applies to every tool, including the account and listing tools (`whoami`,
+  `list_workspaces`, `list_runs` and the like) and `run_agent_chat`; a chat
+  429 whose body records a run that may have acted still gets no resend advice.
 - `store_not_encrypted` on a template build (503) is reported as nothing sent
   and no build started, a known outcome, not "may or may not have happened";
   it is still not an immediate resend. The 409 advice now covers a create (the

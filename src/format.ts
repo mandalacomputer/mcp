@@ -359,11 +359,16 @@ export function unavailableAdvice(err: APIError): string | undefined {
  * `override`, when given, replaces the status and reason advice below: an agent
  * run's 402 and 403 mean the model provider, not the plan or the role that
  * {@link statusAdvice} names for every other tool (see `agentRunAdvice`).
+ *
+ * `rateLimit` is the rate-limit sentence for a caller that rebuilt the error
+ * before passing it here, computed from the original with `rateLimitAdvice`;
+ * it is the last resort, said only when nothing above spoke.
  */
 export function failed(
   err: unknown,
   includeReasonAdvice = true,
   override?: string,
+  rateLimit?: string,
 ): CallToolResult {
   const message =
     err instanceof APIError
@@ -434,7 +439,10 @@ export function failed(
             (unclassifiedConflict(err) ? UNCLASSIFIED_CONFLICT_ADVICE : undefined))
           : undefined) ??
         // Last: a rate limit nothing above spoke for, including the edge's own
-        // 429 with no Retry-After, no headers and no body.
+        // 429 with no Retry-After, no headers and no body. A helper that
+        // rebuilds the error before it gets here passes `rateLimit`, read off
+        // the original: the rebuilt one is a plain APIError with a record body.
+        rateLimit ??
         (err instanceof RateLimitError ? rateLimitAdvice(err) : undefined))
       : undefined;
   const line = advice ? `${withStatus} — ${advice}` : withStatus;

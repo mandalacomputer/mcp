@@ -7,6 +7,8 @@ import {
   messageFromBody,
   pausedForUpdate,
   pausedForUpdateAdvice,
+  RateLimitError,
+  rateLimitAdvice,
 } from '../errors.js';
 import { apiErrorMessage, errorMetadata, failed, originWording, refused, said } from '../format.js';
 import * as P from '../paths.js';
@@ -198,6 +200,10 @@ function chatFailure(error: unknown): CallToolResult {
     new APIError(detail, error.status, { ...projected, error: detail }, error.retryAfterMs, error),
     nested === undefined,
     runAdvice(error),
+    // Only the edge or the platform's own flat refusal: a nested body is a run
+    // that may have taken billed steps, which no blind resend should repeat.
+    // A flat body that records work is silenced by rateLimitAdvice itself.
+    nested === undefined && error instanceof RateLimitError ? rateLimitAdvice(error) : undefined,
   );
   const diagnostics = errorMetadata(error);
   // Read on its own rather than off the bounded native record: a failure with
