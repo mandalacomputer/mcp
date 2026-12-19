@@ -279,7 +279,7 @@ export const registerGuest: Registrar = (server, session) => {
         cwd: absolutePath('cwd')
           .optional()
           .describe(
-            "Absolute path to run in. If the shell cannot enter it the command does not run: exit_code is 127 on Linux and Windows, and 1 on macOS (where a relative path is also accepted and resolved from the shell's starting directory).",
+            'Absolute path to run in. If the shell cannot enter it the command does not run: exit_code is 127 on Linux and Windows, and 1 on macOS.',
           ),
         env: z
           .record(z.string(), z.string())

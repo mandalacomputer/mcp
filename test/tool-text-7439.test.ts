@@ -35,6 +35,7 @@ describe('background exec is Linux only', () => {
     expect(prop('exec', 'background')).toContain('400 (reason unsupported)');
     expect(prop('exec', 'timeout_s')).toContain('Windows and macOS have no background commands');
     expect(prop('exec', 'cwd')).toContain('exit_code is 127 on Linux and Windows, and 1 on macOS');
+    expect(prop('exec', 'cwd')).not.toContain('relative path is also accepted');
     expect(instructions).toContain(
       'On a Linux computer, anything slower than a few seconds wants exec with background: true',
     );
