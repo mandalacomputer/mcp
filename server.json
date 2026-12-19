@@ -8,12 +8,12 @@
     "url": "https://github.com/mandalacomputer/mcp",
     "source": "github"
   },
-  "version": "0.35.1",
+  "version": "0.36.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "mandala-computer-mcp",
-      "version": "0.35.1",
+      "version": "0.36.0",
       "transport": {
         "type": "stdio"
       },
