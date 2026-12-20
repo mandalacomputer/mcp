@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { connect, installFakePlatform, SECRET_BINDINGS } from './harness.js';
+import { connect, installFakePlatform, SECRET, SECRET_BINDINGS } from './harness.js';
 
 // The secret-binding tools: what a computer is bound to, and replacing that
 // list. What is pinned is the request sent, the sentence a model acts on —
@@ -253,6 +253,60 @@ describe('the secret-binding tools', () => {
       expectMacValuesWaitForStart(d);
     }
     expectPerOsTiming(tools.find((t) => t.name === 'set_computer_secrets')?.description);
+    await close();
+  });
+
+  // OPL-7511: the replace answers and the remaining descriptions split the
+  // delivery of a replaced value by OS too — live only on Linux, and no
+  // restart for a Mac with secrets bound.
+  function expectPerOsReplaceAnswer(text: string | undefined) {
+    expect(text).not.toContain('a running one is sent it now on a best-effort basis');
+    expect(text).not.toContain('get it at their next start or restart');
+    expect(text).toContain('gets the new value at its next start (and at a restart on Linux)');
+    expect(text).toContain('A running Linux computer is also sent it now');
+    expect(text).toContain(
+      'a running macOS computer is not sent it and keeps the old value until it is stopped and started',
+    );
+    expect(text).toContain('(null means it could not be checked)');
+  }
+
+  it('answers a replace with when each OS gets the new value', async () => {
+    const { call, close } = await connect();
+    const viaSet = textOf(await call('set_secret', { name: SECRET.name, value: 'v-1' }));
+    expect(viaSet).toContain('Replaced the value of');
+    expectPerOsReplaceAnswer(viaSet);
+    const viaReplace = textOf(
+      await call('replace_secret', {
+        secret_id: SECRET.id,
+        value: 'v-2',
+        revision_id: SECRET.revision_id,
+      }),
+    );
+    expect(viaReplace).toContain('Replaced the value of');
+    expectPerOsReplaceAnswer(viaReplace);
+    await close();
+  });
+
+  it('offers a restart and a live send only for Linux in the read and replace descriptions', async () => {
+    const { client, close } = await connect();
+    const { tools } = await client.listTools();
+    const get = tools.find((t) => t.name === 'get_computer_secrets')?.description;
+    expect(get).not.toContain('receives at its next start or restart, which');
+    expect(get).toContain(
+      'receives at its next start (or restart, on Linux; a macOS computer with secrets bound is stopped and started instead)',
+    );
+    const replace = tools.find((t) => t.name === 'replace_secret')?.description;
+    expect(replace).not.toContain(
+      'and a running computer may still hold the old value until its next start or restart',
+    );
+    expect(replace).toContain('That live send to a running Linux computer is asynchronous');
+    expect(replace).toContain(
+      'A running macOS computer is not sent it at all and keeps the old value until it is stopped and started',
+    );
+    expect(replace).toContain('(null means it could not be checked)');
+    expect(tools.find((t) => t.name === 'set_computer_secrets')?.description).toContain(
+      'still missing the change (null means it could not be checked',
+    );
     await close();
   });
 
