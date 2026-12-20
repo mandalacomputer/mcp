@@ -225,6 +225,15 @@ describe('the secret-binding tools', () => {
     expect(text).toContain(
       'a binding removed (or renamed away from its old name) is deleted from the running computer at once',
     );
+    expect(text).toContain('That live push of the variables is asynchronous and best effort');
+    expect(text).toContain(
+      "get_computer's secrets_pending says whether the running computer is still missing the change",
+    );
+    expect(text).not.toContain('refused with 503 and nothing changes');
+    expect(text).toContain(
+      'its bindings stay as they were, but the guest may already have lost the value',
+    );
+    expect(text).toContain('reports its values as uncertain until the same request is sent again');
     expect(text).toContain('New bindings reach a Mac at its NEXT START');
     expect(text).toContain('a Mac with secrets bound is restarted by stopping and starting it');
     expectMacValuesWaitForStart(text);

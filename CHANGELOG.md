@@ -21,9 +21,14 @@ are wording changes, and they are behaviour changes in the way that matters.
   when a change arrives on each OS. On Linux, on an image that supports it,
   variables added, removed or renamed reach new shells and every exec within
   seconds, while a file newly bound, renamed or removed changes only at the
-  next start or restart. On macOS, a removed binding is deleted from the
-  running computer at once, a new one arrives at the next start, and a Mac
-  with secrets bound is restarted by stopping and starting it.
+  next start or restart. That live push is asynchronous and best effort, so
+  the text points at `get_computer`'s `secrets_pending` to check it. On
+  macOS, a removed binding is deleted from the running computer at once, a
+  new one arrives at the next start, and a Mac with secrets bound is
+  restarted by stopping and starting it. A removal the Mac cannot confirm is
+  refused with 503 with the bindings unchanged, but the value may already be
+  gone from the guest, which reports its values as uncertain until the same
+  request is sent again or the computer is stopped.
 - `get_computer_secrets`, `set_computer_secrets`, `replace_secret`,
   `set_secret` and `create_computer` no longer say a replaced value reaches a
   running macOS computer live. That is true on Linux only; a running Mac gets

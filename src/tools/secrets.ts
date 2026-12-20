@@ -204,13 +204,16 @@ function listing(b: Bindings): string {
 
 /**
  * When a changed binding list reaches the guest, which differs by OS. On
- * Linux the variable map is pushed live on an image that supports it, while
- * files change only at a start or restart. On macOS a removal is applied at
- * once and everything else waits for the next start; a Mac with secrets bound
- * cannot be restarted, only stopped and started.
+ * Linux the variable map is pushed live on an image that supports it (in the
+ * background and best effort, so secrets_pending is the check), while files
+ * change only at a start or restart. On macOS a removal is applied at once
+ * (an unconfirmed removal is refused, but may already have landed, so the
+ * computer reports its values as uncertain) and everything else waits for the
+ * next start; a Mac with secrets bound cannot be restarted, only stopped and
+ * started.
  */
 const TIMING =
-  'When the new bindings reach the guest depends on its OS. On LINUX, on an image that supports it, environment-variable bindings added, removed or renamed reach new shells within seconds and every exec runs with them, a removed name unset; programs already running — the desktop session among them — keep the values they started with until a restart. A FILE newly bound, renamed or removed changes only at the NEXT START OR RESTART, so a removed file stays in the running guest until then; on older images every change waits for the NEXT START OR RESTART. On MACOS, a binding removed (or renamed away from its old name) is deleted from the running computer at once — its variable no longer reaches new shells or exec and its file is gone — though programs already running keep the value they started with; if the computer cannot confirm the removal the change is refused with 503 and nothing changes, and sending it again finishes it. New bindings reach a Mac at its NEXT START, and a Mac with secrets bound is restarted by stopping and starting it (restart_computer is refused). A suspended computer resumes with the values it had; on Linux the live updates above then follow.';
+  "When the new bindings reach the guest depends on its OS. On LINUX, on an image that supports it, environment-variable bindings added, removed or renamed reach new shells within seconds and every exec runs with them, a removed name unset; programs already running — the desktop session among them — keep the values they started with until a restart. A FILE newly bound, renamed or removed changes only at the NEXT START OR RESTART, so a removed file stays in the running guest until then; on older images every change waits for the NEXT START OR RESTART. That live push of the variables is asynchronous and best effort: the change is answered without waiting for it, and get_computer's secrets_pending says whether the running computer is still missing the change (a restart always delivers it). On MACOS, a binding removed (or renamed away from its old name) is deleted from the running computer at once — its variable no longer reaches new shells or exec and its file is gone — though programs already running keep the value they started with; if the computer cannot confirm the removal the change is refused with 503: its bindings stay as they were, but the guest may already have lost the value, and the computer reports its values as uncertain until the same request is sent again (which finishes it) or the computer is stopped. New bindings reach a Mac at its NEXT START, and a Mac with secrets bound is restarted by stopping and starting it (restart_computer is refused). A suspended computer resumes with the values it had; on Linux the live updates above then follow.";
 
 /**
  * What reaches a running computer without a restart: a replaced VALUE, on
