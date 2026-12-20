@@ -202,18 +202,26 @@ function listing(b: Bindings): string {
   return `\n${lines.join('\n')}`;
 }
 
+/**
+ * When a changed binding list reaches the guest, which differs by OS. On
+ * Linux the variable map is pushed live on an image that supports it, while
+ * files change only at a start or restart. On macOS a removal is applied at
+ * once and everything else waits for the next start; a Mac with secrets bound
+ * cannot be restarted, only stopped and started.
+ */
 const TIMING =
-  'The new bindings reach the guest at its NEXT START OR RESTART: a running computer keeps what it booted with until then, and a suspended one resumes with its old values.';
+  'When the new bindings reach the guest depends on its OS. On LINUX, on an image that supports it, environment-variable bindings added, removed or renamed reach new shells within seconds and every exec runs with them, a removed name unset; programs already running — the desktop session among them — keep the values they started with until a restart. A FILE newly bound, renamed or removed changes only at the NEXT START OR RESTART, so a removed file stays in the running guest until then; on older images every change waits for the NEXT START OR RESTART. On MACOS, a binding removed (or renamed away from its old name) is deleted from the running computer at once — its variable no longer reaches new shells or exec and its file is gone — though programs already running keep the value they started with; if the computer cannot confirm the removal the change is refused with 503 and nothing changes, and sending it again finishes it. New bindings reach a Mac at its NEXT START, and a Mac with secrets bound is restarted by stopping and starting it (restart_computer is refused). A suspended computer resumes with the values it had; on Linux the live updates above then follow.';
 
 /**
- * What reaches a running computer without a restart: a replaced VALUE.
+ * What reaches a running computer without a restart: a replaced VALUE, on
+ * Linux only. A running Mac takes a replaced value at its next start.
  *
  * Every exec, plain (as root) or with `desktop: true`, runs with the bound
- * environment variables as they are at that moment on an image that supports
- * it (platform OPL-5028, shipped).
+ * environment variables as they are at that moment on a Linux image that
+ * supports it (platform OPL-5028, shipped).
  */
 const LIVE_VALUES =
-  "Every start and restart delivers each secret's latest value. Separately, when a secret's value is replaced on a running computer: a secret bound as a FILE has that file rewritten in place within seconds; one bound as an ENVIRONMENT VARIABLE, on an image that supports it, reaches new shells within seconds, and every exec — plain or with desktop: true — runs with the bound variables as they are at that moment, so the next exec sees the new value; programs already running — the desktop session among them — keep the value they started with until a restart (older images wait for the restart). A file newly bound or renamed waits for the restart either way.";
+  "Every start delivers each secret's latest value, and so does every restart on Linux. Separately, when a secret's value is replaced on a running LINUX computer: a secret bound as a FILE has that file rewritten in place within seconds; one bound as an ENVIRONMENT VARIABLE, on an image that supports it, reaches new shells within seconds, and every exec — plain or with desktop: true — runs with the bound variables as they are at that moment, so the next exec sees the new value; programs already running — the desktop session among them — keep the value they started with until a restart (older images wait for the restart). A file newly bound or renamed waits for the restart either way. A running MACOS computer gets a replaced value only at its NEXT START, file or variable: stop and start it to deliver it now.";
 
 /** A secret in a line: what a model recognises it by, and the revision a change needs. Never a value. */
 const secretLine = (s: Secret): string =>

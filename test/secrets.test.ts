@@ -209,6 +209,41 @@ describe('the secret-binding tools', () => {
     );
     expect(cleared).toMatch(/^vm-7 is now bound to no secrets \(version 4\)\./);
     expect(cleared).toContain('NEXT START OR RESTART');
+    for (const answer of [set, cleared]) expectPerOsTiming(answer);
+    await close();
+  });
+
+  // The timing differs by OS: Linux pushes the variable map live but changes
+  // files only at a start or restart; macOS removes at once, adds at the next
+  // start, and cannot restart a bound computer.
+  function expectPerOsTiming(text: string | undefined) {
+    expect(text).not.toContain('a running computer keeps what it booted with until then');
+    expect(text).toContain(
+      'environment-variable bindings added, removed or renamed reach new shells within seconds',
+    );
+    expect(text).toContain('so a removed file stays in the running guest until then');
+    expect(text).toContain(
+      'a binding removed (or renamed away from its old name) is deleted from the running computer at once',
+    );
+    expect(text).toContain('New bindings reach a Mac at its NEXT START');
+    expect(text).toContain('a Mac with secrets bound is restarted by stopping and starting it');
+    expectMacValuesWaitForStart(text);
+  }
+
+  function expectMacValuesWaitForStart(text: string | undefined) {
+    expect(text).toContain('replaced on a running LINUX computer');
+    expect(text).toContain('A running MACOS computer gets a replaced value only at its NEXT START');
+  }
+
+  it('says a replaced value reaches a running Mac only at its next start', async () => {
+    const { client, close } = await connect();
+    const { tools } = await client.listTools();
+    for (const name of ['get_computer_secrets', 'set_computer_secrets', 'replace_secret']) {
+      const d = tools.find((t) => t.name === name)?.description;
+      expect(d, name).toBeDefined();
+      expectMacValuesWaitForStart(d);
+    }
+    expectPerOsTiming(tools.find((t) => t.name === 'set_computer_secrets')?.description);
     await close();
   });
 

@@ -14,6 +14,21 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Fixed
+
+- `set_computer_secrets` no longer says every change to a computer's bindings
+  waits for its next start or restart. Its description and answer now say
+  when a change arrives on each OS. On Linux, on an image that supports it,
+  variables added, removed or renamed reach new shells and every exec within
+  seconds, while a file newly bound, renamed or removed changes only at the
+  next start or restart. On macOS, a removed binding is deleted from the
+  running computer at once, a new one arrives at the next start, and a Mac
+  with secrets bound is restarted by stopping and starting it.
+- `get_computer_secrets`, `set_computer_secrets`, `replace_secret`,
+  `set_secret` and `create_computer` no longer say a replaced value reaches a
+  running macOS computer live. That is true on Linux only; a running Mac gets
+  a replaced value at its next start.
+
 ## [0.36.1] - 2026-12-20
 
 ### Fixed
