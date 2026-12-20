@@ -213,7 +213,7 @@ function listing(b: Bindings): string {
  * started.
  */
 const TIMING =
-  "When the new bindings reach the guest depends on its OS. On LINUX, on an image that supports it, environment-variable bindings added, removed or renamed reach new shells within seconds and every exec runs with them, a removed name unset; programs already running — the desktop session among them — keep the values they started with until a restart. A FILE newly bound, renamed or removed changes only at the NEXT START OR RESTART, so a removed file stays in the running guest until then; on older images every change waits for the NEXT START OR RESTART. That live push of the variables is asynchronous and best effort: the change is answered without waiting for it, and get_computer's secrets_pending says whether the running computer is still missing the change (a restart always delivers it). On MACOS, a binding removed (or renamed away from its old name) is deleted from the running computer at once — its variable no longer reaches new shells or exec and its file is gone — though programs already running keep the value they started with; if the computer cannot confirm the removal the change is refused with 503: its bindings stay as they were, but the guest may already have lost the value, and the computer reports its values as uncertain until the same request is sent again (which finishes it) or the computer is stopped. New bindings reach a Mac at its NEXT START, and a Mac with secrets bound is restarted by stopping and starting it (restart_computer is refused). A suspended computer resumes with the values it had; on Linux the live updates above then follow.";
+  "When the new bindings reach the guest depends on its OS. On LINUX, on an image that supports it, environment-variable bindings added, removed or renamed reach new shells within seconds and every exec runs with them, a removed name unset; programs already running — the desktop session among them — keep the values they started with until a restart. A FILE newly bound, renamed or removed changes only at the NEXT START OR RESTART, so a removed file stays in the running guest until then; on older images every change waits for the NEXT START OR RESTART. That live push of the variables is asynchronous and best effort: the change is answered without waiting for it, and get_computer's secrets_pending says whether the running computer is still missing the change (null means it could not be checked; a restart always delivers it). On MACOS, a binding removed (or renamed away from its old name) is deleted from the running computer at once — its variable no longer reaches new shells or exec and its file is gone — though programs already running keep the value they started with; if the computer cannot confirm the removal the change is refused with 503: its bindings stay as they were, but the guest may already have lost the value, and the computer reports its values as uncertain until the same request is sent again (which finishes it) or the computer is stopped. New bindings reach a Mac at its NEXT START, and a Mac with secrets bound is restarted by stopping and starting it (restart_computer is refused). A suspended computer resumes with the values it had; on Linux the live updates above then follow.";
 
 /**
  * What reaches a running computer without a restart: a replaced VALUE, on
@@ -225,6 +225,15 @@ const TIMING =
  */
 const LIVE_VALUES =
   "Every start delivers each secret's latest value, and so does every restart on Linux. Separately, when a secret's value is replaced on a running LINUX computer: a secret bound as a FILE has that file rewritten in place within seconds; one bound as an ENVIRONMENT VARIABLE, on an image that supports it, reaches new shells within seconds, and every exec — plain or with desktop: true — runs with the bound variables as they are at that moment, so the next exec sees the new value; programs already running — the desktop session among them — keep the value they started with until a restart (older images wait for the restart). A file newly bound or renamed waits for the restart either way. A running MACOS computer gets a replaced value only at its NEXT START, file or variable: stop and start it to deliver it now.";
+
+/**
+ * What a replace answers about delivery: every computer bound to the secret
+ * gets the new value at its next start; only a running Linux computer is also
+ * sent it live. A running Mac keeps the old value until it is stopped and
+ * started (a Mac with secrets bound has no restart).
+ */
+const REPLACED_ANSWER =
+  "Every computer bound to it gets the new value at its next start (and at a restart on Linux). A running Linux computer is also sent it now, asynchronously and on a best-effort basis; a running macOS computer is not sent it and keeps the old value until it is stopped and started. get_computer's secrets_pending says whether a running computer is still missing it (null means it could not be checked).";
 
 /** A secret in a line: what a model recognises it by, and the revision a change needs. Never a value. */
 const secretLine = (s: Secret): string =>
@@ -432,7 +441,7 @@ export const registerSecrets: Registrar = (server, session) => {
     'get_computer_secrets',
     {
       title: "Read a computer's secret bindings",
-      description: `Which of the account's secrets a computer is bound to: for each, the secret id, the revision last delivered, and where the guest finds it — an environment variable name, or a file (${FILES_WHERE}). Values are NEVER shown — no value crosses this route. Also answers \`version\`, the number to send to set_computer_secrets so it changes only this list (0 for a computer never bound). Any role may read it. The list is what the computer receives at its next start or restart, which a running computer may not have yet. ${LIVE_VALUES}`,
+      description: `Which of the account's secrets a computer is bound to: for each, the secret id, the revision last delivered, and where the guest finds it — an environment variable name, or a file (${FILES_WHERE}). Values are NEVER shown — no value crosses this route. Also answers \`version\`, the number to send to set_computer_secrets so it changes only this list (0 for a computer never bound). Any role may read it. The list is what the computer receives at its next start (or restart, on Linux; a macOS computer with secrets bound is stopped and started instead), which a running computer may not have yet. ${LIVE_VALUES}`,
       inputSchema: idArg,
       annotations: { readOnlyHint: true },
     },
@@ -634,7 +643,7 @@ export const registerSecrets: Registrar = (server, session) => {
               secret.workspace_id === null ? 'account-wide' : `in workspace ${secret.workspace_id}`;
             return said(
               found
-                ? `Replaced the value of ${secret.name} (${secret.id}), ${scope}; it is now at revision ${secret.revision_id}. The value is not shown. Computers bound to it get it at their next start or restart, and a running one is sent it now on a best-effort basis.`
+                ? `Replaced the value of ${secret.name} (${secret.id}), ${scope}; it is now at revision ${secret.revision_id}. The value is not shown. ${REPLACED_ANSWER}`
                 : `Stored ${secret.name} as ${secret.id}, revision ${secret.revision_id}, ${scope}. The value is not shown and cannot be read back. Bind it to a computer with set_computer_secrets.`,
               { ...secret, created: !found },
             );
@@ -650,7 +659,7 @@ export const registerSecrets: Registrar = (server, session) => {
     'replace_secret',
     {
       title: "Replace a secret's value",
-      description: `Replace a stored secret's value, and move its revision_id. Send the revision_id list_secrets or get_secret answered: if it has moved since, this is refused with 409 and nothing changed — read it again, and replace again only if you still mean to. The new value is NEVER shown back. Owners only. ${LIVE_VALUES} That live send is asynchronous and best effort: this answer does not wait for it or say whether it landed, and a running computer may still hold the old value until its next start or restart, which always delivers the latest. get_computer's secrets_pending says whether one is still missing the change.`,
+      description: `Replace a stored secret's value, and move its revision_id. Send the revision_id list_secrets or get_secret answered: if it has moved since, this is refused with 409 and nothing changed — read it again, and replace again only if you still mean to. The new value is NEVER shown back. Owners only. ${LIVE_VALUES} That live send to a running Linux computer is asynchronous and best effort: this answer does not wait for it or say whether it landed, and the computer may still hold the old value until its next start or restart, which always delivers the latest. A running macOS computer is not sent it at all and keeps the old value until it is stopped and started. get_computer's secrets_pending says whether one is still missing the change (null means it could not be checked).`,
       inputSchema: {
         secret_id: secretIdArg,
         value: valueArg('The new value'),
@@ -669,7 +678,7 @@ export const registerSecrets: Registrar = (server, session) => {
           workspaceId: scoped(workspace_id),
         });
         return said(
-          `Replaced the value of ${secret.name} (${secret.id}); it is now at revision ${secret.revision_id}. The value is not shown. Computers bound to it get it at their next start or restart, and a running one is sent it now on a best-effort basis.`,
+          `Replaced the value of ${secret.name} (${secret.id}); it is now at revision ${secret.revision_id}. The value is not shown. ${REPLACED_ANSWER}`,
           secret,
         );
       }),

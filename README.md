@@ -387,12 +387,15 @@ response text, and the `Api` keeps none for these routes. The bindings carry
 only secret ids, revisions and names. A computer receives a secret as an environment variable (`env`) or as a
 file under `/run/mandala-secrets/user/files` (`file`). A set replaces the whole
 binding list (`[]` removes every binding) and reaches the guest at the
-computer's next start or restart; send the `version` a read answered to have it
-refused with 409 if the list changed since. A replaced value also reaches a
-running computer: a file binding's file is rewritten in place, and on an image
-that supports it an env binding reaches new shells, and every `exec`, plain
-or with `desktop: true`, runs with the bound variables as they are at that
-moment (programs already running keep the old value until a restart).
+computer's next start, or at a restart on Linux (a macOS computer with secrets
+bound is restarted by stopping and starting it); send the `version` a read
+answered to have it refused with 409 if the list changed since. A replaced
+value also reaches a running Linux computer, asynchronously and best effort: a
+file binding's file is rewritten in place, and on an image that supports it an
+env binding reaches new shells, and every `exec`, plain or with
+`desktop: true`, runs with the bound variables as they are at that moment
+(programs already running keep the old value until a restart). A running
+macOS computer gets a replaced value only at its next start.
 `replace_secret`
 and `delete_secret` need the current `revision_id`, and a stale one is a 409.
 `delete_secret` also needs `confirm: true`: a computer still bound to a deleted

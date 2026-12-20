@@ -33,6 +33,14 @@ are wording changes, and they are behaviour changes in the way that matters.
   `set_secret` and `create_computer` no longer say a replaced value reaches a
   running macOS computer live. That is true on Linux only; a running Mac gets
   a replaced value at its next start.
+- `set_secret` and `replace_secret` no longer answer that a running computer
+  is sent a replaced value now and that a restart delivers it. The answers,
+  `replace_secret`'s description and `get_computer_secrets`'s description now
+  say only a running Linux computer is sent it live (best effort); a running
+  Mac keeps the old value until its next start, and a Mac with secrets bound
+  is restarted by stopping and starting it. Where they point at
+  `get_computer`'s `secrets_pending`, they now say `null` means it could not
+  be checked.
 
 ## [0.36.1] - 2026-12-20
 
