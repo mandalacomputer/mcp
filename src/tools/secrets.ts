@@ -41,8 +41,12 @@ import type { Registrar } from './types.js';
  * an env binding's new value reaches new shells and desktop-session commands.
  */
 
-/** Where a file binding is published in the guest. */
+/** Where a file binding is published in a Linux guest. */
 export const FILES_DIR = '/run/mandala-secrets/user/files';
+/** Where a file binding is published in a macOS guest. */
+export const MACOS_FILES_DIR = '/var/run/mandala-secrets/files';
+/** Both directories, for text that cannot know the computer's OS. */
+const FILES_WHERE = `${FILES_DIR}/<file> on Linux, ${MACOS_FILES_DIR}/<file> on macOS`;
 
 /** At most this many secrets per computer, and this many of them as files. */
 export const SECRET_BINDINGS_MAX = 32;
@@ -87,7 +91,7 @@ export function secretBindingsSchema(revision: boolean) {
       .regex(SECRET_FILE, `file must be ${FILE_RULE}`)
       .optional()
       .describe(
-        `Deliver it as the file ${FILES_DIR}/<file>, for a program that reads a path (a kubeconfig, a key): ${FILE_RULE}. May hold any bytes. Exactly one of env and file.`,
+        `Deliver it as a file (${FILES_WHERE}), for a program that reads a path (a kubeconfig, a key): ${FILE_RULE}. May hold any bytes. Exactly one of env and file.`,
       ),
     ...(revision
       ? {
@@ -181,16 +185,21 @@ function bindingsOf(body: unknown): Bindings | undefined {
 
 /**
  * One binding in a line: where the guest finds it — a variable name, or a file's
- * full path — then what it is bound to.
+ * name — then what it is bound to. A file's directory depends on the computer's
+ * OS, which the bindings answer does not carry, so the listing names both once.
  */
 const bindingLine = (b: Binding): string =>
-  `${b.env ?? `${FILES_DIR}/${b.file}`} = ${b.secret_id} @ ${b.revision_id}`;
+  `${b.env ?? `file ${b.file}`} = ${b.secret_id} @ ${b.revision_id}`;
 
 const LEGEND = 'variable or file = secret @ revision, values never shown';
 
 /** The bindings, one per line. Callers say "none" themselves for an empty list. */
 function listing(b: Bindings): string {
-  return `\n${b.secrets.map(bindingLine).join('\n')}`;
+  const lines = b.secrets.map(bindingLine);
+  if (b.secrets.some((s) => s.file !== undefined)) {
+    lines.push(`Files are at ${FILES_WHERE}.`);
+  }
+  return `\n${lines.join('\n')}`;
 }
 
 const TIMING =
@@ -412,7 +421,7 @@ export const registerSecrets: Registrar = (server, session) => {
     'get_computer_secrets',
     {
       title: "Read a computer's secret bindings",
-      description: `Which of the account's secrets a computer is bound to: for each, the secret id, the revision last delivered, and where the guest finds it — an environment variable name, or a file under ${FILES_DIR}. Values are NEVER shown — no value crosses this route. Also answers \`version\`, the number to send to set_computer_secrets so it changes only this list (0 for a computer never bound). Any role may read it. The list is what the computer receives at its next start or restart, which a running computer may not have yet. ${LIVE_VALUES}`,
+      description: `Which of the account's secrets a computer is bound to: for each, the secret id, the revision last delivered, and where the guest finds it — an environment variable name, or a file (${FILES_WHERE}). Values are NEVER shown — no value crosses this route. Also answers \`version\`, the number to send to set_computer_secrets so it changes only this list (0 for a computer never bound). Any role may read it. The list is what the computer receives at its next start or restart, which a running computer may not have yet. ${LIVE_VALUES}`,
       inputSchema: idArg,
       annotations: { readOnlyHint: true },
     },
@@ -447,7 +456,7 @@ export const registerSecrets: Registrar = (server, session) => {
     'set_computer_secrets',
     {
       title: "Replace a computer's secret bindings",
-      description: `Replace the WHOLE list of secrets a computer is bound to — not a merge: any binding left out is removed, and \`secrets: []\` removes every binding. Each entry names a secret id and exactly one of \`env\` (the environment variable it is delivered under) or \`file\` (delivered as ${FILES_DIR}/<file>) — at most ${SECRET_BINDINGS_MAX} secrets, ${SECRET_FILES_MAX} of them as files, none twice and no variable or file name twice — and is recorded at that secret's latest revision unless it names \`revision_id\`, which must be the revision the computer holds now (any other revision is refused). A binding's revision is what the computer last received, never a pin: naming it only says this change keeps the value the running computer already has, so the change does not stop it being suspended. Only ids, revisions and names are sent and answered — values are NEVER shown or set here. ${TIMING} ${LIVE_VALUES} Binding a computer that has NO secrets yet requires it to be STOPPED: that first binding is refused with 409 while the computer is running or suspended, because a computer started without secrets cannot receive them until it starts again, and a restart does not do that. Start it afterwards to deliver them. Send \`version\` from get_computer_secrets to change only the list you read: if it changed since, this is refused with 409 and nothing changes. Also 409 while a delivery to the computer is in progress. After a change that drops a secret or moves one to another revision, a running computer cannot be suspended or memory-snapshotted until it restarts. Owners and members only; Linux computers only, and binding one for the first time needs a template whose image can receive secrets.`,
+      description: `Replace the WHOLE list of secrets a computer is bound to — not a merge: any binding left out is removed, and \`secrets: []\` removes every binding. Each entry names a secret id and exactly one of \`env\` (the environment variable it is delivered under) or \`file\` (delivered as ${FILES_WHERE}) — at most ${SECRET_BINDINGS_MAX} secrets, ${SECRET_FILES_MAX} of them as files, none twice and no variable or file name twice — and is recorded at that secret's latest revision unless it names \`revision_id\`, which must be the revision the computer holds now (any other revision is refused). A binding's revision is what the computer last received, never a pin: naming it only says this change keeps the value the running computer already has, so the change does not stop it being suspended. Only ids, revisions and names are sent and answered — values are NEVER shown or set here. ${TIMING} ${LIVE_VALUES} Binding a computer that has NO secrets yet requires it to be STOPPED: that first binding is refused with 409 while the computer is running or suspended, because a computer started without secrets cannot receive them until it starts again, and a restart does not do that. Start it afterwards to deliver them. Send \`version\` from get_computer_secrets to change only the list you read: if it changed since, this is refused with 409 and nothing changes. Also 409 while a delivery to the computer is in progress. After a change that drops a secret or moves one to another revision, a running computer cannot be suspended or memory-snapshotted until it restarts. Owners and members only; Linux and macOS computers only (a Windows computer is refused), and binding one for the first time needs a template whose image can receive secrets.`,
       inputSchema: {
         ...idArg,
         secrets: secretBindingsSchema(true).describe(
