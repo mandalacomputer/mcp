@@ -14,6 +14,8 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+## [0.36.2] - 2026-12-20
+
 ### Fixed
 
 - `set_computer_secrets` no longer says every change to a computer's bindings
@@ -2159,7 +2161,8 @@ No effect on the tool surface, listed because it is most of the window.
 - Several parser fixes landed before that scanner was retired, each ported to
   and from the TypeScript SDK's byte-identical copy.
 
-[Unreleased]: https://github.com/mandalacomputer/mcp/compare/v0.36.1...HEAD
+[Unreleased]: https://github.com/mandalacomputer/mcp/compare/v0.36.2...HEAD
+[0.36.2]: https://github.com/mandalacomputer/mcp/compare/v0.36.1...v0.36.2
 [0.36.1]: https://github.com/mandalacomputer/mcp/compare/v0.36.0...v0.36.1
 [0.36.0]: https://github.com/mandalacomputer/mcp/compare/v0.35.1...v0.36.0
 [0.35.1]: https://github.com/mandalacomputer/mcp/compare/v0.35.0...v0.35.1
