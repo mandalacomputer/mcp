@@ -14,6 +14,17 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Fixed
+
+- `get_computer_secrets` and `set_computer_secrets` no longer present a file
+  binding's location as the Linux directory on every computer. Each file
+  binding is listed by its file name, and the answer says once where files
+  are: `/run/mandala-secrets/user/files/<file>` on Linux,
+  `/var/run/mandala-secrets/files/<file>` on macOS. The tool descriptions and
+  the `file` field's description give both directories too.
+- `set_computer_secrets` no longer says bindings are for Linux computers only:
+  Linux and macOS computers take them, and a Windows computer is refused.
+
 ## [0.36.0] - 2026-12-19
 
 ### Changed

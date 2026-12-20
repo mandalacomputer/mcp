@@ -104,10 +104,12 @@ describe('the secret-binding tools', () => {
     const text = textOf(res);
     expect(text).toContain('vm-7 is bound to 2 secrets (version 3');
     expect(text).toContain(`${BOUND.env} = ${BOUND.secret_id} @ ${BOUND.revision_id}`);
-    // A file binding says where the guest finds it: the full path.
-    expect(text).toContain(
-      `/run/mandala-secrets/user/files/${AS_FILE.file} = ${AS_FILE.secret_id} @ ${AS_FILE.revision_id}`,
-    );
+    // A file binding names the file; the answer carries no OS, so the listing
+    // gives the directory for Linux and for macOS once, never one as the path.
+    expect(text).toContain(`file ${AS_FILE.file} = ${AS_FILE.secret_id} @ ${AS_FILE.revision_id}`);
+    expect(text).not.toContain(`/run/mandala-secrets/user/files/${AS_FILE.file} =`);
+    expect(text).toContain('/run/mandala-secrets/user/files/<file> on Linux');
+    expect(text).toContain('/var/run/mandala-secrets/files/<file> on macOS');
     expect(text).not.toContain('undefined');
     expect(platform.calls.at(-1)).toMatchObject({
       method: 'GET',
@@ -157,9 +159,10 @@ describe('the secret-binding tools', () => {
     const text = textOf(res);
     expect(text).toContain('vm-7 is now bound to 2 secrets (version 4');
     expect(text).toContain(`API_TOKEN = ${A} @ csr-0123456789abcdef01234567`);
-    expect(text).toContain(
-      `/run/mandala-secrets/user/files/kubeconfig = ${B} @ csr-latest000000000000000000`,
-    );
+    expect(text).toContain(`file kubeconfig = ${B} @ csr-latest000000000000000000`);
+    expect(text).not.toContain('/run/mandala-secrets/user/files/kubeconfig');
+    expect(text).toContain('/run/mandala-secrets/user/files/<file> on Linux');
+    expect(text).toContain('/var/run/mandala-secrets/files/<file> on macOS');
     await close();
   });
 
@@ -230,7 +233,8 @@ describe('the secret-binding tools', () => {
     expect(get?.annotations?.readOnlyHint).toBe(true);
     // Files: where they land, and the one change that reaches a running guest.
     for (const d of [set?.description, get?.description]) {
-      expect(d).toContain('/run/mandala-secrets/user/files');
+      expect(d).toContain('/run/mandala-secrets/user/files/<file> on Linux');
+      expect(d).toContain('/var/run/mandala-secrets/files/<file> on macOS');
       expect(d).toContain('rewritten in place within seconds');
       // The env live apply: since the platform's OPL-5028 shipped, every exec
       // sees the bound variables, plain or desktop (OPL-5437).
@@ -239,6 +243,20 @@ describe('the secret-binding tools', () => {
     }
     expect(set?.description).toContain('exactly one of `env`');
     expect(set?.description).toContain('at most 32 secrets, 8 of them as files');
+    // Bindings work on macOS as well as Linux; only Windows is refused.
+    expect(set?.description).not.toContain('Linux computers only');
+    expect(set?.description).toContain(
+      'Linux and macOS computers only (a Windows computer is refused)',
+    );
+    // The per-binding `file` field gives both directories too.
+    const items = (
+      (set?.inputSchema.properties ?? {}) as Record<
+        string,
+        { items?: { properties?: Record<string, { description?: string }> } }
+      >
+    ).secrets?.items?.properties;
+    expect(items?.file?.description).toContain('/run/mandala-secrets/user/files/<file> on Linux');
+    expect(items?.file?.description).toContain('/var/run/mandala-secrets/files/<file> on macOS');
     await close();
   });
 });
@@ -359,7 +377,7 @@ describe('the secret-binding tools over answers they cannot trust', () => {
     );
     expect(res.isError).toBeFalsy();
     expect(textOf(res)).toContain('vm-1 is bound to 2 secrets (version 2');
-    expect(textOf(res)).toContain(`/run/mandala-secrets/user/files/${AS_FILE.file} =`);
+    expect(textOf(res)).toContain(`file ${AS_FILE.file} =`);
   });
 
   it('says a change may have been made when the answer cannot be read', async () => {
