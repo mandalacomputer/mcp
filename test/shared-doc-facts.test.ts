@@ -66,5 +66,11 @@ describe('shared platform facts in tool descriptions', () => {
     expect(schema).toContain('Linux and macOS only (a Windows computer is refused)');
     expect(schema).toContain('/var/run/mandala-secrets/files/');
     expect(schema).not.toContain('Linux only, and only on a template');
+    // A replaced value does not reach a running Mac; a removal does, at once.
+    expect(schema).toContain('a binding removed while it runs is removed at once');
+    expect(schema).toContain(
+      'a value replaced later, or a binding added, waits for its next start',
+    );
+    expect(schema).toContain('On Linux a value replaced later reaches the running computer live');
   });
 });
