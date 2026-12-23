@@ -579,7 +579,7 @@ off a listing that said `INCOMPLETE`.
 - Do not delete snapshots as a side effect of deleting a computer without
   reading `snapshot_holdings` first and passing its fingerprint as `expect`.
 - Use `get_usage` to answer how many resources the computers used. Its first
-  line says if a hypervisor could not be reached and the figure is low. It does
+  line says if usage history is missing and the figure is low. It does
   not report monetary cost. On a plan runtime does not add a subscription
   charge; on pay as you go `get_credits` is the record of what was charged.
   AI-credit usage is separate.

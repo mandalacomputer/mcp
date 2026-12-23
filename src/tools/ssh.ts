@@ -134,6 +134,11 @@ function settingOf(body: unknown): Setting | undefined {
 /** The sentence in front of a setting: whether SSH will work, and if not, why. */
 function settingLine(s: Setting): string {
   const state = s.enabled ? 'SSH is ON' : 'SSH is off';
+  // Before the refusal below: a computer that cannot run SSH at all carries the
+  // reason in `error` too, whether or not anybody ever asked for SSH.
+  if (s.error && s.available === false) {
+    return `${state} for ${s.computer}, and this computer CANNOT RUN SSH: ${s.error}`;
+  }
   if (s.error) {
     return `${state} for ${s.computer}, but its hypervisor REFUSED this setting, so the computer does not have it: ${s.error}`;
   }
@@ -337,7 +342,7 @@ export const registerSSH: Registrar = (server, session) => {
     {
       title: 'Read whether SSH is on for a computer',
       description:
-        'Whether SSH is switched on for a computer, whether that computer can run SSH at all (one made from an older template image cannot), how many keys can log in, whether its hypervisor has the current setting yet, and whether that hypervisor refused the setting (it is not sent again until a key or the setting changes). Any role may read it.',
+        'Whether SSH is switched on for a computer, whether that computer can run SSH at all (a macOS computer, or one made from an older template image, cannot), how many keys can log in, whether its hypervisor has the current setting yet, and whether that hypervisor refused the setting (it is not sent again until a key or the setting changes). Any role may read it.',
       inputSchema: idArg,
       annotations: { readOnlyHint: true },
     },
@@ -363,7 +368,7 @@ export const registerSSH: Registrar = (server, session) => {
     {
       title: 'Switch SSH on or off for a computer',
       description:
-        'Turn SSH on or off for a computer. On, the computer runs an SSH server reachable only through the platform jump host, accepting the keys of every owner and member of the account, except keys added through an API key or connected app on another account, and keys of a member whose seat is suspended; off, the server stops and open SSH sessions are closed. No restart either way. Owners and members only.',
+        'Turn SSH on or off for a computer. On, the computer runs an SSH server reachable only through the platform jump host, accepting the keys of every owner and member of the account, except keys added through an API key or connected app on another account, and keys of a member whose seat is suspended; off, the server stops and open SSH sessions are closed. No restart either way. Owners and members only. A macOS computer does not support SSH: 409, and nothing is stored.',
       inputSchema: {
         ...idArg,
         enabled: z.boolean().describe('true to switch SSH on, false to switch it off.'),

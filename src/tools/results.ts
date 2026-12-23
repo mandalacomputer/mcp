@@ -67,7 +67,7 @@ export const registerResults: Registrar = (server, session) => {
     {
       title: 'Retain an explicit execution output version',
       description:
-        'Capture one immutable prefix version from volatile guest output by stable execution_id. Explicit guest I/O; never resumes, retries or replays a command. Each call creates a separate version. Capture may commit even if its response is lost. Default 1 MiB per stream/max 4 MiB and default 86400s/max 604800s retention; diagnostics separately capped 64 KiB. A full computer or account retained quota (shared with artifacts) is refused with 409 result_quota_exhausted and nothing captured: it clears only as objects expire or are deleted, so call list_results and list_artifacts and delete what is no longer needed rather than retry. A full platform store or too many captures in progress is refused with 429 result_capacity, also before anything is captured: it clears by itself, so send the same call again after its Retry-After (60 seconds).',
+        'Capture one immutable prefix version from volatile guest output by stable execution_id. Explicit guest I/O; never resumes, retries or replays a command. Each call creates a separate version. Capture may commit even if its response is lost. Default 1 MiB per stream/max 4 MiB and default 86400s/max 604800s retention; diagnostics separately capped 64 KiB. A full computer or account retained quota (shared with artifacts) is refused with 409 result_quota_exhausted and nothing captured: it clears only as objects expire or are deleted, so call list_results and list_artifacts and delete what is no longer needed rather than retry. A full platform store or too many captures in progress is refused with 429 result_capacity, with nothing stored: send the same call again after its Retry-After (60 seconds), and if it is refused again delete retained objects this account no longer needs. expires_at is the latest it is kept: a full store can remove the oldest objects of an account over its share sooner.',
       inputSchema: {
         computer_id: computerSchema,
         execution_id: z
@@ -79,7 +79,7 @@ export const registerResults: Registrar = (server, session) => {
       annotations: captureAnnotations,
     },
     ({ computer_id, execution_id, max_bytes_per_stream, retention_seconds }, extra) =>
-      retainedCall(extra.signal, true, async (signal) => {
+      retainedCall(extra.signal, 'capture', async (signal) => {
         const id = session.resolve(computer_id);
         requireValue(scopeId(id));
         const body = retainOptions({

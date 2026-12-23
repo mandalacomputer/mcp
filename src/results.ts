@@ -1,7 +1,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { BoundedBytes } from './api.js';
-import { APIError, CancelledError, codeAdvice } from './errors.js';
-import { refused, withErrorMetadata } from './format.js';
+import { APIError, CancelledError, codeAdvice, reasonKind } from './errors.js';
+import { apiErrorMessage, refused, withErrorMetadata } from './format.js';
 export const RETAINED_OPERATION_MS = 90000;
 export const PRESENTATION_DEFAULT = 4096,
   PRESENTATION_MAX = 16384,
@@ -250,10 +250,43 @@ export function resultPage(
     ...binaryContent(bytes),
   };
 }
-/** One deadline for the whole callback, including metadata, bytes and presentation. */
+/**
+ * The next step after a capture or publish the platform refused by name, or
+ * `undefined` for a failure that leaves its outcome open. Each of these is
+ * answered before anything is published, so none may be told it "may have
+ * committed". Keyed on status and code together: anything else stays open.
+ */
+function captureRefusalStep(error: APIError): string | undefined {
+  switch (`${error.status} ${error.code}`) {
+    case '409 artifact_mismatch':
+      return "The file is not the size or SHA-256 given: read both again and send the file's current ones.";
+    case '409 artifact_source_unavailable':
+    case '409 output_unavailable':
+      if (reasonKind(error.reason) === 'clears')
+        return 'The computer was busy with something else: send the same call again shortly.';
+      if (error.reason === 'unavailable')
+        return 'The computer is not running: start_computer first, then send the same call again.';
+      return 'The platform did not say this clears, so do not send it again in a loop.';
+    case '413 artifact_too_large':
+      return 'Raise max_bytes (at most 64 MiB) or publish a smaller file.';
+    case '404 artifact_unavailable':
+      return 'Check the computer_id and the path.';
+    case '404 execution_unavailable':
+      return 'Check the execution_id; it may have expired. Do not run the command again to recover its output.';
+    case '502 capture_source_invalid':
+      return 'The transfer from the computer failed or was too slow: the same call may be sent again after a pause of about a minute.';
+    default:
+      return undefined;
+  }
+}
+/**
+ * One deadline for the whole callback, including metadata, bytes and presentation.
+ * `mutation` is `'capture'` for the calls that publish a new version, whose
+ * named refusals {@link captureRefusalStep} knows, and `true` for a delete.
+ */
 export async function retainedCall(
   parent: AbortSignal,
-  mutation: boolean,
+  mutation: boolean | 'capture',
   fn: (signal: AbortSignal) => Promise<CallToolResult>,
 ): Promise<CallToolResult> {
   const controller = new AbortController(),
@@ -285,15 +318,23 @@ export async function retainedCall(
         : undefined;
     if (quota && error instanceof APIError)
       return withErrorMetadata(refused(`Retained operation refused (HTTP 409): ${quota}.`), error);
-    // A full store or too many captures in progress is a 429 refused before
-    // anything was reserved, and it clears by itself after its Retry-After.
-    // Told "may have committed", a model would look for a capture that never
-    // happened and give up on one that succeeds a minute later.
+    // A full store or too many captures in progress is a 429 with nothing
+    // stored. Told "may have committed", a model would look for a capture that
+    // never happened and give up on one that may succeed a minute later.
     const capacity =
       error instanceof APIError && error.code === 'result_capacity' ? codeAdvice(error) : undefined;
     if (capacity && error instanceof APIError)
       return withErrorMetadata(
         refused(`Retained operation refused (HTTP 429): ${capacity}.`),
+        error,
+      );
+    const step =
+      mutation === 'capture' && error instanceof APIError ? captureRefusalStep(error) : undefined;
+    if (step && error instanceof APIError)
+      return withErrorMetadata(
+        refused(
+          `Retained operation refused (HTTP ${error.status}): ${apiErrorMessage(error).replace(/\.$/, '')}. Nothing was published. ${step}`,
+        ),
         error,
       );
     if (error instanceof APIError)

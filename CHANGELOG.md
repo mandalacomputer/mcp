@@ -14,6 +14,41 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Fixed
+
+- `wait_for_computer` ends at once on a macOS computer that is stopped or
+  suspended, and says its boot failed if it was just started, instead of
+  waiting out its timeout. `use_computer` says a macOS computer that reads
+  `building` is starting and needs no second start, and that a stopped or
+  suspended one is to be started. `timeout_s` now says to allow 300 seconds
+  for a macOS computer that is booting.
+- `get_desktop_url` with `control: true` no longer sends the holder of a macOS
+  computer's link to `read_clipboard` and `write_clipboard`, which macOS
+  computers refuse. The clipboard, file and resumable upload tools say so in
+  their descriptions, and `window_action` says it is Linux only.
+- `create_snapshot` no longer says the computer is untouched after a memory
+  capture that failed: such a capture can leave it paused while it still reads
+  `running`. A failed disk capture still says it is untouched.
+- `publish_artifact` and `retain_execution_output` say that nothing was
+  published, and what to do next, when the platform refuses them with
+  `artifact_mismatch`, `artifact_source_unavailable`, `output_unavailable`,
+  `artifact_too_large`, `artifact_unavailable`, `execution_unavailable` or
+  `capture_source_invalid`. They used to say the capture may have committed.
+  Lost answers, timeouts and errors without one of those codes still do.
+- `429 result_capacity` is no longer described as always clearing by itself:
+  if the call is refused again, the advice is to delete retained artifacts and
+  results. `publish_artifact` and `retain_execution_output` also say that
+  `expires_at` is the latest a version is kept.
+- `delete_snapshot` answered `503` says the same call is safe to send again,
+  instead of warning that a repeat can do it twice.
+- `get_usage` no longer says a `degraded` total clears by retrying: history
+  that was written off stays missing.
+- `get_computer_ssh` says a macOS computer cannot run SSH, instead of that its
+  hypervisor refused the setting.
+- `suspend_computer` refused with `507` `insufficient_storage` on a macOS
+  computer says that nothing was paused or saved and the computer is still
+  running, instead of that the outcome is unknown.
+
 ## [0.36.2] - 2026-12-20
 
 ### Fixed

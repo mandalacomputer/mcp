@@ -1,8 +1,15 @@
 import { z } from 'zod';
 import type { Api } from '../api.js';
 import { idempotencyHeaders, idempotencyKeyFor } from '../api.js';
-import { CancelledError, ConflictError, isTransientForPoll, NotFoundError } from '../errors.js';
 import {
+  CancelledError,
+  ConflictError,
+  isTransientForPoll,
+  NotFoundError,
+  UnavailableError,
+} from '../errors.js';
+import {
+  apiErrorMessage,
   describe,
   failed,
   guarded,
@@ -13,6 +20,7 @@ import {
   refused,
   said,
   unwrapComputer,
+  withErrorMetadata,
   withoutBodyText,
   withoutCredentials,
 } from '../format.js';
@@ -675,8 +683,15 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
               return refused(
                 `THE CAPTURE OF ${id} FAILED and nothing was saved. Snapshot ${sid} is no longer listed and ` +
                   `nothing took its place, which is what a capture that starts and then fails leaves behind — ` +
-                  `this is a failure during the copy, not a wait that ran out. The computer itself is ` +
-                  `untouched and can be snapshotted again.`,
+                  `this is a failure during the copy, not a wait that ran out. ` +
+                  // A memory capture pauses the guest, and one that fails can
+                  // leave it paused; a disk capture never pauses it.
+                  (memory
+                    ? `A failed memory capture can leave the computer PAUSED while it still reads running: ` +
+                      `call get_computer and take a screenshot before relying on it or capturing again. If it ` +
+                      `is held for disk space it resumes by itself once its host has room, captures are ` +
+                      `refused with 503 until then, and stopping it discards the session.`
+                    : `The computer itself is untouched and can be snapshotted again.`),
                 started,
               );
             }
@@ -1170,6 +1185,19 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
                 `than deleting anything else: ${byHand} If it says something is reading through the ` +
                 `snapshot — a restore, a clone, a capture chaining onto it — that finishes on its own and ` +
                 `the same call works afterwards.`,
+            );
+          }
+          // A 503 gets the generic change advice elsewhere, which warns that a
+          // repeat can do it twice. A second delete of one id cannot.
+          if (err instanceof UnavailableError) {
+            return withErrorMetadata(
+              refused(
+                `${apiErrorMessage(err)} (HTTP ${err.status})\n\nIf that says the snapshot was not deleted or that nothing was changed, no ` +
+                  `deletion started: call delete_snapshot again shortly. If it does not say so, the deletion ` +
+                  `may have started: ${byHand} Calling this again with the same id is safe either way: it ` +
+                  `cannot delete anything else.`,
+              ),
+              err,
             );
           }
           // A 404 means the snapshot is not there, which is the state this call
