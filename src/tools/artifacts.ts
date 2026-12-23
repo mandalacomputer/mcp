@@ -8,6 +8,7 @@ import {
 import { refused, said } from '../format.js';
 import * as P from '../paths.js';
 import {
+  beforeSending,
   PRESENTATION_DEFAULT,
   PRESENTATION_MAX,
   RETAINED_LISTING_MAX,
@@ -20,6 +21,7 @@ import {
 } from '../results.js';
 import {
   captureAnnotations,
+  changeTarget,
   computerSchema,
   deleteAnnotations,
   listingOffsetSchema,
@@ -70,10 +72,11 @@ export const registerArtifacts: Registrar = (server, session) => {
     },
     ({ computer_id, ...args }, extra) =>
       retainedCall(extra.signal, 'capture', async (signal) => {
-        const id = session.resolve(computer_id);
-        requireValue(scopeId(id));
-        const body = artifactOptions(
-          Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)),
+        const id = changeTarget(session, computer_id);
+        const body = beforeSending(() =>
+          artifactOptions(
+            Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)),
+          ),
         );
         const data = await session.api
           .with(signal)
@@ -187,8 +190,7 @@ export const registerArtifacts: Registrar = (server, session) => {
     },
     ({ computer_id, artifact_id }, extra) =>
       retainedCall(extra.signal, true, async (signal) => {
-        const id = session.resolve(computer_id);
-        requireValue(scopeId(id));
+        const id = changeTarget(session, computer_id);
         await session.api.with(signal).boundedBytes('DELETE', P.artifact(id, artifact_id), 0, 204);
         return said('Retained artifact deleted.', { artifact_id, deleted: true });
       }),

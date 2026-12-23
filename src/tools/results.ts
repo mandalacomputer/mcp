@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { refused, said } from '../format.js';
 import * as P from '../paths.js';
 import {
+  beforeSending,
   PRESENTATION_DEFAULT,
   PRESENTATION_MAX,
   RETAINED_LISTING_MAX,
@@ -17,6 +18,7 @@ import {
   retainOptions,
   scopeId,
 } from '../results.js';
+import type { Session } from '../session.js';
 import type { Registrar } from './types.js';
 export const retentionSchema = z.strictObject({
   max_bytes_per_stream: z
@@ -61,6 +63,13 @@ const identity = {
     .length(36)
     .regex(/^res_[a-f0-9]{32}$/),
 };
+/** The computer a retained change is for, or a refusal that says nothing was sent. */
+export const changeTarget = (session: Session, computerId?: string): string =>
+  beforeSending(() => {
+    const id = session.resolve(computerId);
+    requireValue(scopeId(id), 'computer_id is not a valid computer id');
+    return id;
+  });
 export const registerResults: Registrar = (server, session) => {
   server.registerTool(
     'retain_execution_output',
@@ -80,12 +89,13 @@ export const registerResults: Registrar = (server, session) => {
     },
     ({ computer_id, execution_id, max_bytes_per_stream, retention_seconds }, extra) =>
       retainedCall(extra.signal, 'capture', async (signal) => {
-        const id = session.resolve(computer_id);
-        requireValue(scopeId(id));
-        const body = retainOptions({
-          ...(max_bytes_per_stream === undefined ? {} : { max_bytes_per_stream }),
-          ...(retention_seconds === undefined ? {} : { retention_seconds }),
-        });
+        const id = changeTarget(session, computer_id);
+        const body = beforeSending(() =>
+          retainOptions({
+            ...(max_bytes_per_stream === undefined ? {} : { max_bytes_per_stream }),
+            ...(retention_seconds === undefined ? {} : { retention_seconds }),
+          }),
+        );
         const data = await session.api
           .with(signal)
           .boundedJson('POST', P.retainedOutput(id, execution_id), 8192, 201, { body });
@@ -184,8 +194,7 @@ export const registerResults: Registrar = (server, session) => {
     },
     ({ computer_id, result_id }, extra) =>
       retainedCall(extra.signal, true, async (signal) => {
-        const id = session.resolve(computer_id);
-        requireValue(scopeId(id));
+        const id = changeTarget(session, computer_id);
         await session.api.with(signal).boundedBytes('DELETE', P.result(id, result_id), 0, 204);
         return said('Retained result deleted.', { result_id, deleted: true });
       }),

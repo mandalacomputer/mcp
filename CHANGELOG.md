@@ -24,8 +24,9 @@ are wording changes, and they are behaviour changes in the way that matters.
   for a macOS computer that is booting.
 - `get_desktop_url` with `control: true` no longer sends the holder of a macOS
   computer's link to `read_clipboard` and `write_clipboard`, which macOS
-  computers refuse. The clipboard, file and resumable upload tools say so in
-  their descriptions, and `window_action` says it is Linux only.
+  computers refuse. The clipboard, file and resumable upload tools, the `text`
+  argument of `type_text` and the plugin skill say so too, and
+  `window_action` says it is Linux only.
 - `create_snapshot` no longer says the computer is untouched after a memory
   capture that failed: such a capture can leave it paused while it still reads
   `running`. A failed disk capture still says it is untouched.
@@ -35,6 +36,10 @@ are wording changes, and they are behaviour changes in the way that matters.
   `artifact_too_large`, `artifact_unavailable`, `execution_unavailable` or
   `capture_source_invalid`. They used to say the capture may have committed.
   Lost answers, timeouts and errors without one of those codes still do.
+- `publish_artifact`, `retain_execution_output`, `delete_artifact` and
+  `delete_result` refused before any request is sent say so and why, instead of
+  that they may have committed. An `expected_size` over `max_bytes` (8 MiB by
+  default) says to raise `max_bytes` or publish a smaller file.
 - `429 result_capacity` is no longer described as always clearing by itself:
   if the call is refused again, the advice is to delete retained artifacts and
   results. `publish_artifact` and `retain_execution_output` also say that

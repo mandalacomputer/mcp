@@ -1142,7 +1142,7 @@ export const registerInput: Registrar = (server, session) => {
             message: `text must be at most ${TYPE_TEXT_MAX_CHARS} characters; type longer text in pieces, or write it to a file`,
           })
           .describe(
-            `The characters to type, at most ${TYPE_TEXT_MAX_CHARS}. Longer text goes in several calls, or through write_file or write_clipboard.`,
+            `The characters to type, at most ${TYPE_TEXT_MAX_CHARS}. Longer text goes in several calls, or through write_file or write_clipboard (a macOS computer refuses both).`,
           ),
         ...contextArg,
         ...afterArgs(),

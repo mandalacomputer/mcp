@@ -45,12 +45,19 @@ export function artifactOptions(v: unknown): ArtifactOptions {
   requireValue(
     !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(path),
   );
-  requireValue(path.startsWith('/') || path.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(path));
+  requireValue(
+    path.startsWith('/') || path.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(path),
+    'path must be an absolute Linux, Windows drive or UNC path',
+  );
   requireValue(integer(v.expected_size, 0, 64 * 1024 * 1024) && digest(v.expected_sha256));
   if ('max_bytes' in v) requireValue(integer(v.max_bytes, 1, 64 * 1024 * 1024));
   if ('retention_seconds' in v) requireValue(integer(v.retention_seconds, 1, 604800));
   if ('execution_id' in v) requireValue(executionId(v.execution_id));
-  requireValue(v.expected_size <= ((v.max_bytes as number) ?? 8 * 1024 * 1024));
+  const cap = (v.max_bytes as number) ?? 8 * 1024 * 1024;
+  requireValue(
+    v.expected_size <= cap,
+    `expected_size ${v.expected_size} is over max_bytes, which is ${cap}${'max_bytes' in v ? '' : ' (8 MiB) by default'}. Raise max_bytes (at most 64 MiB) or publish a smaller file`,
+  );
   return v as ArtifactOptions;
 }
 export function artifactMetadata(

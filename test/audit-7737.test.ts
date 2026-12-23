@@ -6,6 +6,7 @@
  * setting, and a definite macOS suspend refusal reported as an unknown outcome.
  */
 
+import { readFileSync } from 'node:fs';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connect, installFakePlatform, SSH_SETTING } from './harness.js';
@@ -143,6 +144,21 @@ describe('what macOS computers refuse', () => {
         /macOS computer,? (which )?refuses it \(reason unsupported_on_macos\)/,
       );
     expect(byName.get('window_action')?.description).toContain('Linux only.');
+    const typed = byName.get('type_text')?.inputSchema as {
+      properties: Record<string, { description?: string }>;
+    };
+    expect(typed.properties.text.description).toContain('(a macOS computer refuses both)');
+  });
+
+  it('is said in the plugin skill beside its clipboard advice', () => {
+    const skill = readFileSync(
+      new URL('../plugin/skills/mandala-computer/SKILL.md', import.meta.url),
+      'utf8',
+    ).replace(/\s+/g, ' ');
+    expect(skill).toContain(
+      'A macOS computer refuses `read_clipboard`, `write_clipboard` and `paste_text`',
+    );
+    expect(skill).not.toContain('elsewhere use the clipboard');
   });
 });
 
@@ -157,18 +173,21 @@ describe('a capture the platform refused by name', () => {
   const retain = { computer_id: 'vm-1', execution_id };
   const ARTIFACTS = '/computers/vm-1/artifacts';
   const RETAINED = `/computers/vm-1/executions/${execution_id}/retained-output`;
+  // A start already under way is refused with the same word, so both steps are named.
+  const NOT_RUNNING =
+    'If nothing is starting it, start_computer first; if a start is already under way, wait_for_computer.';
 
   it.each([
     ['publish_artifact', 409, 'artifact_mismatch', undefined, 'read both again'],
     ['publish_artifact', 409, 'artifact_source_unavailable', 'contention', 'again shortly'],
-    ['publish_artifact', 409, 'artifact_source_unavailable', 'unavailable', 'start_computer first'],
+    ['publish_artifact', 409, 'artifact_source_unavailable', 'unavailable', NOT_RUNNING],
     ['publish_artifact', 409, 'artifact_source_unavailable', undefined, 'do not send it again in'],
     ['publish_artifact', 413, 'artifact_too_large', undefined, 'Raise max_bytes'],
     ['publish_artifact', 404, 'artifact_unavailable', undefined, 'the path'],
     ['publish_artifact', 404, 'execution_unavailable', undefined, 'Check the execution_id'],
     ['publish_artifact', 502, 'capture_source_invalid', undefined, 'after a pause'],
     ['retain_execution_output', 409, 'output_unavailable', 'contention', 'again shortly'],
-    ['retain_execution_output', 409, 'output_unavailable', 'unavailable', 'start_computer first'],
+    ['retain_execution_output', 409, 'output_unavailable', 'unavailable', NOT_RUNNING],
     ['retain_execution_output', 409, 'output_unavailable', undefined, 'do not send it again in'],
     ['retain_execution_output', 404, 'execution_unavailable', undefined, 'Check the execution_id'],
     ['retain_execution_output', 502, 'capture_source_invalid', undefined, 'after a pause'],
@@ -208,6 +227,70 @@ describe('a capture the platform refused by name', () => {
     const text = textOf(await run('delete_artifact', { computer_id: 'vm-1', artifact_id }));
     expect(text).toContain('may have committed');
     expect(text).not.toContain('Nothing was published');
+  });
+});
+
+describe('a retained change refused before it is sent', () => {
+  const publish = {
+    computer_id: 'vm-1',
+    path: '/tmp/x',
+    expected_size: 9 * 1024 * 1024,
+    expected_sha256: 'a'.repeat(64),
+  };
+  const RAISE = 'Raise max_bytes (at most 64 MiB) or publish a smaller file';
+  const execution_id = 'exec_0123456789abcdef0123456789abcdef';
+  const artifact_id = 'art_0123456789abcdef0123456789abcdef';
+  const result_id = 'res_0123456789abcdef0123456789abcdef';
+
+  it.each([
+    [
+      'publish_artifact',
+      publish,
+      `expected_size 9437184 is over max_bytes, which is 8388608 (8 MiB) by default. ${RAISE}. Nothing was published.`,
+    ],
+    [
+      'publish_artifact',
+      { ...publish, expected_size: 10, max_bytes: 5 },
+      `expected_size 10 is over max_bytes, which is 5. ${RAISE}. Nothing was published.`,
+    ],
+    [
+      'publish_artifact',
+      { ...publish, expected_size: 1, path: 'rel' },
+      'path must be an absolute Linux, Windows drive or UNC path. Nothing was published.',
+    ],
+    [
+      'publish_artifact',
+      { ...publish, computer_id: 'a/b' },
+      'not a valid computer id. Nothing was p',
+    ],
+    [
+      'retain_execution_output',
+      { computer_id: 'a/b', execution_id },
+      'not a valid computer id. Nothing was published.',
+    ],
+    [
+      'delete_artifact',
+      { computer_id: 'a/b', artifact_id },
+      'not a valid computer id. Nothing was deleted.',
+    ],
+    [
+      'delete_result',
+      { computer_id: 'a/b', result_id },
+      'not a valid computer id. Nothing was deleted.',
+    ],
+  ])('%s %j says nothing was done', async (tool, args, says) => {
+    const fake = globalThis.fetch;
+    const sent: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      sent.push(init?.method ?? 'GET');
+      return fake(input as never, init);
+    }) as typeof fetch;
+    const res = await run(tool, args);
+    expect(res.isError).toBe(true);
+    expect(sent.filter((method) => method !== 'GET')).toEqual([]);
+    expect(textOf(res)).toContain('Retained operation not sent: ');
+    expect(textOf(res)).toContain(says);
+    expect(textOf(res)).not.toContain('may have committed');
   });
 });
 

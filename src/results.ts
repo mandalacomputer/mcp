@@ -7,16 +7,30 @@ export const PRESENTATION_DEFAULT = 4096,
   PRESENTATION_MAX = 16384,
   RETAINED_RESULT_MAX = 256 * 1024;
 export class RetainedValueError extends Error {
-  constructor() {
-    super('Invalid or unsupported retained response or request.');
+  constructor(message = 'Invalid or unsupported retained response or request.') {
+    super(message);
+  }
+}
+/** A mutation that failed before its request was sent, so it cannot have committed. */
+class NotSentError extends Error {}
+/**
+ * Resolve and check what a publish, capture or delete is about to send. Whatever
+ * `prepare` throws is reported as not sent; anything thrown outside it keeps the
+ * unconfirmed wording, so never put the request itself in here.
+ */
+export function beforeSending<T>(prepare: () => T): T {
+  try {
+    return prepare();
+  } catch (error) {
+    throw new NotSentError(error instanceof Error ? error.message : String(error));
   }
 }
 export const record = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
 export const integer = (v: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): v is number =>
   Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max;
-export function requireValue(condition: unknown): asserts condition {
-  if (!condition) throw new RetainedValueError();
+export function requireValue(condition: unknown, message?: string): asserts condition {
+  if (!condition) throw new RetainedValueError(message);
 }
 export const resultId = (v: unknown): v is string =>
   typeof v === 'string' && v.length === 36 && /^res_[a-f0-9]{32}$/.test(v);
@@ -265,7 +279,8 @@ function captureRefusalStep(error: APIError): string | undefined {
       if (reasonKind(error.reason) === 'clears')
         return 'The computer was busy with something else: send the same call again shortly.';
       if (error.reason === 'unavailable')
-        return 'The computer is not running: start_computer first, then send the same call again.';
+        // As reasonAdvice words it: an admitted start is refused with this too.
+        return 'The computer is not running. If nothing is starting it, start_computer first; if a start is already under way, wait_for_computer. Then send the same call again.';
       return 'The platform did not say this clears, so do not send it again in a loop.';
     case '413 artifact_too_large':
       return 'Raise max_bytes (at most 64 MiB) or publish a smaller file.';
@@ -297,13 +312,17 @@ export async function retainedCall(
     signal = controller.signal,
     end = performance.now() + RETAINED_OPERATION_MS;
   try {
-    if (signal.aborted) throw new CancelledError('cancelled');
+    if (signal.aborted) throw new NotSentError('the call was cancelled');
     const result = await fn(signal);
     if (signal.aborted || performance.now() >= end) throw new CancelledError('cancelled');
     requireValue(Buffer.byteLength(JSON.stringify(result)) <= RETAINED_RESULT_MAX);
     if (signal.aborted || performance.now() >= end) throw new CancelledError('cancelled');
     return result;
   } catch (error) {
+    if (mutation && error instanceof NotSentError)
+      return refused(
+        `Retained operation not sent: ${error.message.replace(/\.$/, '')}. Nothing was ${mutation === 'capture' ? 'published' : 'deleted'}.`,
+      );
     const suffix = mutation
       ? ' Publication or deletion may have committed; its response is unconfirmed. Do not repeat a capture or command to recover this answer.'
       : ' No fallback or command replay was attempted.';

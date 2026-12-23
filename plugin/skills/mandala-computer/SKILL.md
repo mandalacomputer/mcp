@@ -352,13 +352,17 @@ or for one or two actions. The rules there:
   then `exec_poll` or `wait_for_event` for `process.exited`. A foreground
   command past about two minutes is abandoned by a proxy whatever `timeout_s`
   says, and the work keeps running in the guest unread.
-- Text into a field: `write_clipboard` then `press_key` with
+- Text into a field on Linux or Windows: `write_clipboard` then `press_key` with
   `keys: ["ctrl","v"]` — two names, not the string `"ctrl+v"`. Key names are X
   keysyms: `"Return"`, not `"Enter"`.
 - `type_text` takes at most 400 characters and types ASCII at about 12 ms a
   character. Text with accents, CJK or emoji types only in Chromium and Xfce
-  Terminal on X11; elsewhere use the clipboard. Either way, a screenshot is
-  what says the text landed.
+  Terminal on X11; elsewhere on Linux, and on Windows, use the clipboard.
+  Either way, a screenshot is what says the text landed.
+- A macOS computer refuses `read_clipboard`, `write_clipboard` and
+  `paste_text` (reason `unsupported_on_macos`). Enter text there with
+  `type_text`, ASCII only and in several calls if it is long, or work through
+  `exec`.
 - Screenshots deliberately do not count as activity. A loop that only watches
   can see its own machine suspend under it; input, `exec` and files do count.
 
