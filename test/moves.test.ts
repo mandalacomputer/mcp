@@ -383,6 +383,24 @@ describe('a move whose row a newer move replaced', () => {
     expect(textOf(res)).toContain('A newer move of vm-1');
   });
 
+  it('says to leave the computer stopped when the wait runs out on a live move', async () => {
+    platform(started, [[started]]);
+    // The wait's own deadline is a real timer, so it is cut short here.
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((ms) => timeout(ms === 5_000 ? 200 : ms));
+    const { call, close } = await connect();
+    const res = await call('move_computer', { computer_id: 'vm-1', ram_mb: 26000, timeout_s: 5 });
+    await close();
+    spy.mockRestore();
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toContain('THE MOVE IS STILL RUNNING');
+    expect(textOf(res)).toContain(
+      'Leave the computer stopped until list_moves shows the move is no longer live.',
+    );
+  });
+
   it('follows the row that carries its own started_at to the outcome', async () => {
     const reads = platform(started, [
       [started, { computer_id: 'vm-other', state: 'done', live: false, started_at: NEWER }],

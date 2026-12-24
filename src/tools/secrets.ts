@@ -84,7 +84,7 @@ export function secretBindingsSchema(revision: boolean) {
       .regex(SECRET_ENV, `env must be ${ENV_RULE}`)
       .optional()
       .describe(
-        `Deliver it as this environment variable in the desktop session: ${ENV_RULE}. Exactly one of env and file.`,
+        `Deliver it as this environment variable in the desktop session: ${ENV_RULE}. Names the shell itself uses are refused with 400 (such as ENV, IFS, HOSTNAME, UID, and anything starting BASH_ or __mandala_; on macOS also PATH, HOME, USER, SHELL, TERM, LANG, LC_ALL, PROMPT and anything starting ZSH_). Exactly one of env and file.`,
       ),
     file: z
       .string()
@@ -689,7 +689,7 @@ export const registerSecrets: Registrar = (server, session) => {
     {
       title: 'Delete a secret',
       description:
-        "Permanently delete a stored secret. This cannot be undone, and it is NOT refused while computers are bound to it: such a computer keeps the value it already holds, but can never be given its secrets again — its next start is refused (409), a restart or a reboot inside it stops it, and a suspended one cannot resume. Remove the binding with set_computer_secrets first (or on the stopped computer afterwards) so it can start. SAVED MEMORY THAT HOLDS IT IS LOST, whatever the computer is bound to by then: a suspended computer's saved session and every memory snapshot keep the secrets bound when they were saved, and once any of those is deleted a resume or a memory restore is refused for good. Rebinding or unbinding first does not change that; such a suspended computer can only be stopped (discarding its saved session) and started fresh. To rotate without losing one, resume it before the delete, bind it to the new secret, then restart it. Deleting does not recall a value already delivered. Needs the current revision_id (a stale one is refused and nothing is deleted) and confirm: true. Owners only. Deleting frees a place under the account's limit on secrets held at once. Under its limit counting deleted secrets still kept, it frees one at once only when nothing uses the secret; one a computer, credential gateway or egress proxy still uses keeps counting until nothing uses it any more.",
+        "Permanently delete a stored secret. This cannot be undone, and it is NOT refused while computers are bound to it: such a computer keeps the value it already holds, but can never be given its secrets again — its next start is refused (409), a restart or a reboot inside it stops it, and a suspended one cannot resume. Remove the binding with set_computer_secrets first (or on the stopped computer afterwards) so it can start. SAVED MEMORY THAT HOLDS IT IS LOST, whatever the computer is bound to by then: a suspended computer's saved session and every memory snapshot keep the secrets bound when they were saved, and once any of those is deleted a resume or a memory restore is refused for good. Rebinding or unbinding first does not change that; such a suspended computer can only be stopped (discarding its saved session) and started fresh. To rotate without losing one, resume it before the delete, bind it to the new secret, then restart it. A computer whose egress_proxy signs in with this secret loses its outbound network: every new connection is refused until update_computer saves an egress_proxy naming a secret that exists. Calls through a credential gateway binding that uses it answer 503. Point those at another secret first. Deleting does not recall a value already delivered. Needs the current revision_id (a stale one is refused and nothing is deleted) and confirm: true. Owners only. Deleting frees a place under the account's limit on secrets held at once. Under its limit counting deleted secrets still kept, it frees one at once only when nothing uses the secret; one a computer, credential gateway or egress proxy still uses keeps counting until nothing uses it any more.",
       inputSchema: {
         secret_id: secretIdArg,
         revision_id: revisionArg('Required; a stale one is refused and nothing is deleted.'),
@@ -718,7 +718,7 @@ export const registerSecrets: Registrar = (server, session) => {
           );
         }
         return said(
-          `Deleted ${secret_id}. Any computer still bound to it cannot start again until set_computer_secrets removes that binding.`,
+          `Deleted ${secret_id}. Any computer still bound to it cannot start again until set_computer_secrets removes that binding. A computer whose egress_proxy signs in with it has its connections refused until its proxy names a secret that exists.`,
         );
       }),
   );

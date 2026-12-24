@@ -458,7 +458,7 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
     {
       title: 'Snapshot a computer',
       description:
-        'Capture a computer so it can be restored or forked later. A disk snapshot is the filesystem; a memory snapshot also saves the running session, so a fork of it comes up with the same processes and windows already open. Name it after the step it is about — that name is what picks it out of the list later. THE CAPTURE OUTLIVES THE REQUEST that starts it: the platform accepts it and copies the disk afterwards, which takes minutes and scales with how much has been written. This waits for the copy to land by default and answers with the finished snapshot; pass wait: false to get the id straight back and poll list_snapshots yourself. Everything that can refuse a capture — no such computer, one already running, a memory snapshot of a computer that is not running, an allowance that will not stretch — is refused by this call, so anything else is a capture that started. A wait reports progress while it runs, so a client that sends a progressToken and sets resetTimeoutOnProgress can hold the request open; a client that cannot should pass wait: false and poll list_snapshots, rather than watch its own default timeout cancel a call while the capture goes on running.',
+        'Capture a computer so it can be restored or forked later. A disk snapshot is the filesystem; a memory snapshot also saves the running session, so a fork of it comes up with the same processes and windows already open. Name it after the step it is about — that name is what picks it out of the list later. THE CAPTURE OUTLIVES THE REQUEST that starts it: the platform accepts it and copies the disk afterwards, which takes minutes and scales with how much has been written. This waits for the copy to land by default and answers with the finished snapshot; pass wait: false to get the id straight back and poll list_snapshots yourself. Everything that can refuse a capture — no such computer, one already running, a memory snapshot of a computer that is not running, an allowance that will not stretch — is refused by this call, so anything else is a capture that started. On a macOS computer a snapshot is of the disk only and the computer must be stopped first (stop_computer), with no saved session: a running or suspended one is refused with 409 code not_stopped. A wait reports progress while it runs, so a client that sends a progressToken and sets resetTimeoutOnProgress can hold the request open; a client that cannot should pass wait: false and poll list_snapshots, rather than watch its own default timeout cancel a call while the capture goes on running.',
       inputSchema: {
         ...idArg,
         name: z
@@ -479,7 +479,7 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
           .boolean()
           .default(false)
           .describe(
-            'Include the running session. A memory snapshot is a saved machine, so it only loads back into the shape it came off: resize the computer afterwards and the restore is refused, because the vCPU count and the memory size are part of the state rather than decoration around it. Clone it with memory: false instead in that case, which builds a new computer from the disk alone; it ends its build stopped, to be started with start_computer.',
+            'Include the running session. A memory snapshot is a saved machine, so it only loads back into the shape it came off: resize the computer afterwards and the restore is refused, because the vCPU count and the memory size are part of the state rather than decoration around it. Clone it with memory: false instead in that case, which builds a new computer from the disk alone; it ends its build stopped, to be started with start_computer. Refused on a macOS computer (422).',
           ),
         wait: z
           .boolean()
@@ -744,7 +744,7 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
     'restore_snapshot',
     {
       title: 'Restore a snapshot',
-      description: `Put a snapshot back onto the computer it came from, discarding everything on that disk since. Check \`restore_available\` in list_snapshots first: where it is false, the snapshot's usable copy is on a host its computer has left, and a restore is refused${opts.lifecycle ? ' while clone_snapshot still works' : ''}. Refused on an orphaned snapshot${opts.lifecycle ? ' — clone_snapshot is what works there' : ', and this server cannot fork one either: it was started with the lifecycle tools withheld'}. It leaves the computer RUNNING whatever state it was in: restoring a stopped one boots it, which is a start like any other and consumes running capacity. A disk snapshot comes back to a fresh boot, a memory one to the captured session, and either way a suspended session the computer was holding is discarded with the disk it was saved against. A restore of a large snapshot can take many minutes: this waits for it to finish by default and answers once it has, or with the error the platform gave when it failed; pass wait: false to get its operation_id back as soon as the platform accepts it, and follow it with wait_for_operation. A second restore of the same computer while one is still running is refused (409, reason contention): wait for the first and try again. A wait reports progress while it runs, so a client that sends a progressToken and sets resetTimeoutOnProgress can hold the request open; a client that cannot should pass wait: false.`,
+      description: `Put a snapshot back onto the computer it came from, discarding everything on that disk since. Check \`restore_available\` in list_snapshots first: where it is false, the snapshot's usable copy is on a host its computer has left, and a restore is refused${opts.lifecycle ? ' while clone_snapshot still works' : ''}. Refused on an orphaned snapshot${opts.lifecycle ? ' — clone_snapshot is what works there' : ', and this server cannot fork one either: it was started with the lifecycle tools withheld'}. It leaves the computer RUNNING whatever state it was in: restoring a stopped one boots it, which is a start like any other and consumes running capacity. A disk snapshot comes back to a fresh boot, a memory one to the captured session, and either way a suspended session the computer was holding is discarded with the disk it was saved against. A restore of a large snapshot can take many minutes: this waits for it to finish by default and answers once it has, or with the error the platform gave when it failed. On a macOS computer the answer means the disk is back and the boot has started, not finished: it reads building for up to about five minutes, and stopped or suspended means the boot failed, so confirm with get_computer and a short exec. A macOS computer with secrets bound cannot be restored in place (409)${opts.lifecycle ? ': use clone_snapshot instead' : ''}. Pass wait: false to get its operation_id back as soon as the platform accepts it, and follow it with wait_for_operation. A second restore of the same computer while one is still running is refused (409, reason contention): wait for the first and try again. A wait reports progress while it runs, so a client that sends a progressToken and sets resetTimeoutOnProgress can hold the request open; a client that cannot should pass wait: false.`,
       inputSchema: {
         snapshot_id: z.string(),
         confirm: z
@@ -779,7 +779,9 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
         // `respond-async` in `Preference-Applied` is a restore still running,
         // and its operation is what says how it ended. Any other success is a
         // restore already finished — what a platform that cannot answer early,
-        // or predates the preference, always sends.
+        // or predates the preference, always sends — except on a macOS
+        // computer, which answers this way once its disk is back and its boot
+        // has only started.
         const key = idempotencyKeyFor(idempotency_key);
         let res: unknown;
         let running: boolean;
@@ -794,7 +796,8 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
         } catch (err) {
           return keyedFailure(err, 'restore_snapshot', 'restore', key);
         }
-        if (!running) return said(`Restored ${snapshot_id}${operationClause(res)}.`, res);
+        const restored = `Restored ${snapshot_id}${operationClause(res)}. On a macOS computer its boot has only started: check get_computer before using it.`;
+        if (!running) return said(restored, res);
 
         const op = operationIdOf(res);
         const accepted = `The platform accepted the restore of ${snapshot_id}${operationClause(res)} and is still carrying it out.`;
@@ -844,7 +847,7 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
             // finished before answering gives: whether it answered early is
             // not the caller's concern once the restore has succeeded.
             case 'succeeded':
-              return said(`Restored ${snapshot_id}${operationClause(res)}.`, res);
+              return said(restored, res);
             case 'failed': {
               const why = end.op.error
                 ? `${end.op.error.code}: ${end.op.error.message}`
@@ -891,7 +894,7 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
     {
       title: 'Read or set the nightly snapshot',
       description:
-        'When the platform takes this computer\'s automatic snapshot. Reading takes no arguments; setting takes an hour. `enabled` is the saved setting, not a promise that snapshots are being taken: while the account\'s policy turns snapshot schedules off, no automatic snapshots are taken on any computer, and setting a schedule is refused with SNAPSHOT_SCHEDULES_DISABLED_BY_POLICY. The saved schedule is kept and resumes when an owner turns the policy off. Before telling anyone a computer is backed up, check the capture time of its newest automatic snapshot. There is deliberately no "last run" here — snapshots carry real capture times, and that is what a freshness check should read. This says when they are TAKEN and not how long they survive: `get_retention` is the other half, and it is what tells you whether the snapshots this schedule takes will still be there next month.',
+        "When the platform takes this computer's automatic snapshot. Reading takes no arguments; setting takes an hour. `enabled` is the saved setting, not a promise that snapshots are being taken: while the account's policy turns snapshot schedules off, no automatic snapshots are taken on any computer, and setting a schedule is refused with SNAPSHOT_SCHEDULES_DISABLED_BY_POLICY. The saved schedule is kept and resumes when an owner turns the policy off. Before telling anyone a computer is backed up, check the capture time of its newest automatic snapshot. There is deliberately no \"last run\" here — snapshots carry real capture times, and that is what a freshness check should read. An old one is not always a missed backup: a stopped or suspended computer is captured only if its disk has changed since its last automatic snapshot. A window missed because the host was down or busy is captured late, until that day ends in `tz` or up to 6 hours after it opened, whichever is later, and a capture can be skipped while the account's snapshot storage is full. A new or changed schedule starts from its next window, so a time already past today is first captured tomorrow. This says when they are TAKEN and not how long they survive: `get_retention` is the other half, and it is what tells you whether the snapshots this schedule takes will still be there next month.",
       inputSchema: {
         ...idArg,
         set: z
@@ -940,7 +943,7 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
           // calls this again to find out what it would have run at.
           return said(
             set.enabled
-              ? `Snapshot scheduled for ${at}.`
+              ? `Snapshot scheduled for ${at}, starting from the next window: if that time has already passed today, the first is tomorrow.`
               : `The nightly snapshot on ${id} is now DISABLED — none will be taken automatically. ${at} is the time it holds, which is when it would resume if you set it again with enabled: true. To remove the schedule rather than turn it off, call this with clear.`,
             res,
           );

@@ -21,7 +21,7 @@ export const registerCredits: Registrar = (server, session) => {
     {
       title: 'Read AI credits',
       description:
-        "This account's Mandala credits, which pay for run_agent when no model key is configured and, on pay as you go, for its computers: how the account is billed (subscription, trial, pay as you go or none), and on pay as you go what its computers cost an hour now and how long the balance lasts at that rate (zero once it has run out, when running computers are suspended and nothing new starts; a positive runway does not promise a start, which needs at least $0.25 and a quarter of an hour of what is started); available (balance minus debt, credits held for runs in progress and pay-as-you-go compute priced but not yet charged; can be negative, and zero while frozen), balance, held, debt, frozen (no plan or a suspended account: credits are kept and still expire, but cannot be spent), this billing period's plan grant, the unexpired lots, and the journal, newest first. Amounts are integer USD micros (1,000,000 = $1). A key confined to a workspace is refused (403): the ledger is the whole account's.",
+        "This account's Mandala credits, which pay for run_agent when no model key is configured and, on pay as you go, for its computers: how the account is billed (subscription, trial, pay as you go or none), and on pay as you go what its computers cost an hour now (macOS computers left out: they are charged by the UTC day) and how long the balance lasts, any Mac's daily charge allowed for (zero once it has run out, when running computers are suspended and nothing new starts; a positive runway does not promise a start, which needs at least $0.25 and a quarter of an hour of what is started); available (balance minus debt, credits held for runs in progress and pay-as-you-go compute priced but not yet charged; can be negative, and zero while frozen), balance, held, debt, frozen (no plan or a suspended account: credits are kept and still expire, but cannot be spent), this billing period's plan grant, the unexpired lots, and the journal, newest first. Amounts are integer USD micros (1,000,000 = $1). A key confined to a workspace is refused (403): the ledger is the whole account's.",
       inputSchema: z.strictObject({
         before: z
           .number()
@@ -71,7 +71,7 @@ export const registerCredits: Registrar = (server, session) => {
 function paygLine(burn: number | null | undefined, runway: number | null | undefined): string {
   if (burn === null || burn === undefined)
     return 'Pay as you go: what the computers cost an hour cannot be read right now.';
-  const cost = `Pay as you go: the computers cost ${dollars(burn)} an hour now`;
+  const cost = `Pay as you go: the computers (macOS ones, charged by the day, left out) cost ${dollars(burn)} an hour now`;
   if (runway === 0)
     return `${cost}; the balance has run out, so nothing new can start until credits are added.`;
   if (runway === null || runway === undefined) return `${cost}.`;
@@ -82,5 +82,5 @@ function paygLine(burn: number | null | undefined, runway: number | null | undef
       : runway < 3600
         ? `about ${Math.floor(runway / 60)} min`
         : `about ${Math.floor(runway / 3600)} h`;
-  return `${cost}; the balance lasts ${left} at that rate.`;
+  return `${cost}; the balance lasts ${left}.`;
 }

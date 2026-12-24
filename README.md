@@ -342,11 +342,15 @@ workspace's computers, a key limited to computers only those; a key that expires
 or a guest token gets 401), or browser sign-in through the dashboard's Open
 button. Creating or changing a public URL with a key that expires is refused
 with 403. The key never reaches the app. The
-app must listen on `0.0.0.0`, not `127.0.0.1`. Labels that read as the
-platform's or another company's address are refused. A deleted URL's label stays
-with the account: no other account can ever take it, and the account may use it
-again unless the platform has blocked it. A computer over its plan's limit
-serves only its oldest URLs, and the listing marks the rest.
+app must listen on `0.0.0.0`, not `127.0.0.1`. The URL works only while the
+computer is running: stopped or suspended, or with nothing listening on the port,
+it answers 503, and a visit never starts or resumes the computer. The app has 100
+seconds to start answering, and any request still open after five minutes is
+ended, WebSockets and event streams included, so clients must reconnect. Labels
+that read as the platform's or another company's address are refused. A deleted
+URL's label stays with the account: no other account can ever take it, and the
+account may use it again unless the platform has blocked it. A computer over its
+plan's limit serves only its oldest URLs, and the listing marks the rest.
 
 A browser opening a new account's URL may first see a one-time notice page. It
 goes to any request that looks like a browser opening a page — a navigation by
@@ -370,10 +374,12 @@ place: **the secret never reaches the computer.** The secret goes upstream as
 computer then runs with `ANTHROPIC_BASE_URL=<base_url>` and
 `ANTHROPIC_API_KEY=mandala-placeholder`. Answers stream, server-sent events
 included; a request is limited to 7 MiB, an answer to 64 MiB and a call to 10
-minutes. Up to 8 per computer; a
-binding cannot be changed, only deleted and made again. Owners create and
-delete them; members can list them. Origins, paths and methods that can only
-be refused are refused before any request.
+minutes, with at most four calls at once per computer and per account. The
+origin's name is not looked up when the binding is made: one that does not
+resolve, or resolves to a private address, makes every call answer `403`. Up to
+8 per computer; a binding cannot be changed, only deleted and made again. Owners
+create and delete them; members can list them. Origins, paths and methods that
+can only be refused are refused before any request.
 
 **Secrets** — `list_secrets`, `get_secret`, `create_secret`, `set_secret`,
 `replace_secret`, `delete_secret` for the account's secret store, and
@@ -385,7 +391,8 @@ holds only the decoded documented fields (success) or the status, the `reason`
 word and a sentence of its own (refusal). It never includes the platform's
 response text, and the `Api` keeps none for these routes. The bindings carry
 only secret ids, revisions and names. A computer receives a secret as an environment variable (`env`) or as a
-file under `/run/mandala-secrets/user/files` (`file`). A set replaces the whole
+file (`file`) under `/run/mandala-secrets/user/files` on Linux or
+`/var/run/mandala-secrets/files` on macOS. A set replaces the whole
 binding list (`[]` removes every binding) and reaches the guest at the
 computer's next start, or at a restart on Linux (a macOS computer with secrets
 bound is restarted by stopping and starting it); send the `version` a read
@@ -404,9 +411,10 @@ deleted secret is lost whatever the computer is bound to by then: a suspended
 computer's saved session, or a memory snapshot, saved while it was bound cannot
 be resumed or restored, and rebinding first does not help. To rotate without
 losing one, resume the computer before the delete, bind it to the new secret,
-then restart it. A bound computer runs,
-and its guest answers, a few seconds before its secrets land, so
-`wait_for_computer(until="guest")` on one also waits until they have;
+then restart it. A computer whose `egress_proxy` signs in with a deleted secret
+has every new connection refused until its proxy names a secret that exists. A
+bound computer runs, and its guest answers, a few seconds before its secrets
+land, so `wait_for_computer(until="guest")` on one also waits until they have;
 `get_computer` shows the gap as "its secrets are still on their way in".
 
 **Letting a program on the computer call the API without a key** —
@@ -610,9 +618,11 @@ answers on `succeeded`, and a `failed` one is an error carrying the platform's
 `succeeded` means the platform finished its step, not that the desktop has
 booted: `wait_for_computer` is still the wait for a desktop that answers. Most
 operations are already `succeeded` when their tool answers; a clone is
-`running` until its disk is copied, and a move until it lands. All three are
-reads, and all three stay registered when the lifecycle tools are withheld,
-since start, stop, suspend and restart record operations too.
+`running` until its disk is copied, a macOS create until its boot ends
+(`succeeded` even if the boot failed, so read the computer's status), a move
+until it lands, and a snapshot restore accepted before it finished until it has.
+All three are reads, and all three stay registered when the lifecycle tools are
+withheld, since start, stop, suspend and restart record operations too.
 
 The eleven lifecycle tools (`create_computer`, `clone_computer`,
 `start_computer`, `stop_computer`, `suspend_computer`, `restart_computer`,
@@ -796,7 +806,7 @@ platform that does not send it. Configured CPU and
 disk include kept computers regardless of power state; running or reserved RAM
 includes current reservations. Kept template builds share the disk pool:
 `usage.kept_build_gb` is their nominal GB, `remaining.configured_disk_gb` leaves
-them out, and the answer states the room a create or disk resize has
+them out, and the answer states the most room a create or disk resize has
 (`remaining.configured_disk_gb` minus `usage.kept_build_gb`). A `null`
 `kept_build_gb` means build history is unread, so that room is unknown and a
 create or disk growth can be refused with 503 until it is read; the field is
@@ -805,9 +815,13 @@ units. `get_usage` separately reports historical metered consumption over time.
 
 Quota is **advisory**: `observed_at` is an observation time, not a reservation or
 consistency token. Later create, resize, start or snapshot requests can still be
-refused, and existing 402 messages remain unchanged. Snapshot headroom is against
-**indexed stored bytes**; it does not include in-flight capture reservations and
-does not establish that a new capture will fit.
+refused, and existing 402 messages remain unchanged. They also count what this
+read leaves out even when complete: creates and clones whose outcome was never
+heard, reservations for fast launches of the account's own templates, and
+computers in the middle of a move or whose move ended unknown. So a 402 can name
+more than this shows. Snapshot headroom is against **indexed stored bytes**; it
+does not include in-flight capture reservations and does not establish that a
+new capture will fit.
 
 `complete.computers` and `complete.snapshots` are independent. An incomplete group
 has `null` for all its consumption and remaining figures, meaning **unknown**,
@@ -999,9 +1013,11 @@ the same resize gets the same answer for as long as the computer is on that
 host. `move_computer` is how you take the offer up: it moves the machine to
 different hardware, copying its disk to get there, and applies the size on
 arrival. Tell whoever you are working for what it costs before you call it, and
-read `list_moves` if the wait runs out. A move that ends `moved` rather than
-`done` is the one to read carefully — the computer **is** on another host, at
-its old size, and an ordinary `update_computer` finishes the job.
+read `list_moves` if the wait runs out. Leave the computer stopped until the move
+ends: started before the disk copy begins, it makes the move fail with nothing
+moved. A move that ends `moved` rather than `done` is the one to read carefully
+— the computer **is** on another host, at its old size, and an ordinary
+`update_computer` finishes the job.
 
 **A webhook is the same events, delivered to somebody who is not here.**
 `wait_for_event` is for the model, which takes turns and can afford to ask.
@@ -1012,9 +1028,14 @@ secret that signs them is in the create answer **once** and never readable
 again, which is why the first line of that answer says so; `rotate_webhook_secret`
 is the only way to another. This server only sets webhooks up and reads how
 they are doing — it does not receive them and has no `verify`, because a
-server with no endpoint has nothing to verify. `list_webhook_deliveries` is
-where a delivery that ran out of retries, or was dropped because the queue was
-full, shows up; while the account is active, nothing is dropped silently.
+server with no endpoint has nothing to verify. macOS computers send no webhook
+events of any type, and Windows computers never send `window.*`,
+`clipboard.changed`, `computer.ready` or `process.exited`. `enabled: false` is
+not a pause that holds events: most events while it is disabled are never sent.
+`list_webhook_deliveries` is where a delivery that ran out of retries, or was
+dropped because the queue was full, shows up; while the account and the person
+the subscription answers for (whoever created it or last turned it back on) are
+active, nothing is dropped silently.
 Events dropped while the queue is full are one `dropped` delivery per stretch,
 for the first of them, whose `last_error` counts them (`queue full: N events
 dropped`), so read the count there rather than counting rows. Finished
@@ -1052,12 +1073,13 @@ because that one asks for a look rather than for another attempt.
 `DELETE /snapshots/:id` answers `202` and then detaches the dependent snapshots
 and removes the stored objects. There is no state that means deleted, so
 `delete_snapshot` polls for the row to **go** — the mirror of a capture, which
-polls for a row to stay and change. A row that stays is one that STALLED, and it
-sits in `deleting`, a state a bare listing hides: the poll asks with
-`include=unfinished` for exactly that reason, since without it a half-deleted
-snapshot is indistinguishable from a deleted one. The platform retries a stalled
-deletion itself every fifteen minutes, so the give-up sentence says to watch
-rather than to repeat.
+polls for a row to stay and change. A row that stays says which of two things
+happened, by its state. One reading `deleting`, a state a bare listing hides (so
+the poll asks with `include=unfinished`), finishes without you: the platform
+retries a stalled one itself about every fifteen minutes. One still in its
+earlier state may be detaching dependents, or may have failed with nothing
+destroyed, and nothing retries that: call `delete_snapshot` again. A conflict
+means the first deletion is still running; an accepted call is a fresh attempt.
 
 Because absence is the success signal here, "Deleted" is said only off a listing
 read **whole**. A row missing because a hypervisor did not answer is not a row
@@ -1081,7 +1103,10 @@ The answer says so in its FIRST line when that has happened, ahead of the
 numbers, because a caveat under a figure is a caveat that has already been acted
 on. There are two kinds, and neither is certain to clear by retrying: history
 that was written off stays missing, and a host without the meter needs an
-upgrade.
+upgrade. macOS computers are never in these figures: their hours, disk and
+snapshots are left out of every total and of the per-computer list, and nothing
+in the answer flags it. Where a Mac is charged for on pay as you go, it is by the
+UTC day, as a `compute` entry in `get_credits`.
 
 One window at a time, at most 62 days of it, reaching back 399 — every
 hypervisor replays its ledger a day at a time to answer, so an older period is
@@ -1241,22 +1266,17 @@ capture/publication create new versions; deletes are destructive with an
 idempotent deletion effect. Activities result detail remains outside this MCP
 runtime.
 
-Past about **two minutes** it does not even come back as a timeout. A proxy in
-front of the platform abandons a request that has produced no response for
-roughly that long and answers 524, which arrives as `GatewayTimeoutError` —
-whatever `timeout_s` said, because the hop that gives up never saw it. Measured
-against `app.mandala.computer`: `sleep 130` failed at 125.2s with
-`timeout_s: 300` and at 125.3s with `timeout_s: 3600`. Raising `timeout_s` buys
-nothing; `background: true` is the only thing that works. The abandoned command
-keeps running, so the call after one of these often reports the guest agent as
-busy — that is the first failure continuing, not a second one.
-
-That roughly two-minute ceiling belongs to the hosted proxy. The server accepts
-integer foreground `timeout_s` values from 1 through 600 seconds (default 30),
-and the tool exposes that range for a `MANDALA_BASE_URL` reached without the
-proxy. The HTTP client allows 630 seconds for response headers so the server can
-report a 600-second timeout. Use `background: true` and poll the handle for
-longer work.
+A foreground `exec` takes a `timeout_s` from 1 through 600 seconds (default 30)
+and returns nothing until the command ends, so the MCP client's own request
+timeout, or a proxy on the way, may give up first. A proxy's 524 arrives as
+`GatewayTimeoutError`, and a larger `timeout_s` buys no time from that proxy.
+The abandoned command keeps running, so the call after one of these often
+reports the guest agent as busy — that is the first failure continuing, not a
+second one. This server's HTTP client allows 630 seconds for response headers so
+the platform can report a 600-second timeout. On Linux, use `background: true`
+and poll the handle for anything slower than a minute or two; Windows and macOS
+refuse background commands, so there set `timeout_s` as high as the command
+needs.
 
 **`list_windows` sees what a screenshot cannot.** It is how you tell an
 application that failed to start from one that has not painted yet. Match on
@@ -1266,9 +1286,10 @@ application that failed to start from one that has not painted yet. Match on
 `write_clipboard` reach the desktop's `CLIPBOARD` selection — what Ctrl-C writes
 and Ctrl-V pastes — on Linux computers whose desktop image includes its
 desktop's clipboard tool: `xclip` on X11, or `wl-clipboard` (`wl-paste`/`wl-copy`)
-on a Wayland image such as Omarchy. An image without that tool gets a permanent
-400 from both tools that names it; changing the computer's runtime state or
-retrying cannot fix that image dependency. A macOS computer refuses both tools
+on a Wayland image such as Omarchy. An image without that tool gets a 400
+from both tools that names it, which retrying or restarting does not clear:
+install that package in the guest with `exec` (it runs as root), or use a
+computer created from an image that has it. A macOS computer refuses both tools
 (reason `unsupported_on_macos`); enter text there with `type_text` or work
 through `exec`.
 Pair `write_clipboard` with `press_key` and `keys: ["ctrl","v"]` — two key
@@ -1297,12 +1318,16 @@ machine go down under it.
 **A stop asks first, then forces.** `stop_computer` asks the guest to shut
 down and gives it up to 45 seconds; a guest still up after that — a hung X
 session, a modal "unsaved changes" dialog, a service that ignores its own
-shutdown — is forced off by the platform, so an ordinary stop ends stopped and
-can take about 83 seconds to answer. Configure the MCP client to allow at least
+shutdown — is forced off by the platform, so a stop that has asked the guest ends
+stopped and can take about 83 seconds to answer. If another operation (a
+screenshot or a capture, for example) still holds the computer after about 10
+seconds, the guest is never asked and the stop is refused with a 409
+`contention`: the computer is still running, so send it again shortly or use
+`force: true`. Configure the MCP client to allow at least
 95 seconds for a stop; caller cancellation is still honored. `force: true` skips the asking and the
 wait and pulls the power at once — the equivalent of holding the button in — and
-whatever the guest had not written to disk goes with it. It saves 45 seconds,
-not a failed stop, so leave it out unless the computer must be off immediately.
+whatever the guest had not written to disk goes with it. Leave it out unless the
+computer must be off immediately or a stop keeps being refused.
 
 **Purging snapshots is bound to the set you were shown.** Deleting a computer
 keeps its snapshots by default. To destroy them too, read `snapshot_holdings`
@@ -1879,7 +1904,8 @@ account is frozen, this period's plan grant, the unexpired lots and one page of
 the journal, newest first (`before` and `limit` page through it). Amounts are
 integer USD micros. It needs an account-wide key. It also says how the account
 pays for computers (`billing_mode`) and, on pay as you go, what they cost an hour
-now and how long the balance lasts at that rate.
+now (macOS computers left out: they are charged by the UTC day) and how long the
+balance lasts, any Mac's daily charge allowed for.
 
 Refusals about paying carry a `code`, shown with the answer. `PLAN_REQUIRED` is
 no plan, or a trial that has ended. `TRIAL_LIMIT` is something a trial does not
@@ -2008,11 +2034,11 @@ chat UI; it adds no key storage or model billing service.
 This tool deliberately sends `stream:false` and uses the JSON response so the
 result preserves the underlying `agent.stop`, step count and token usage: the
 streamed form of this route carries no usage and no `agent` block. The price is
-time. **On the hosted API a request that does not stream is cut at the edge after
-about 120 seconds** (a bodiless `524`), which stops the run where it was and loses
-its result, usage and steps; the default 20 steps can take longer than that. Use
-`run_agent`, which streams, for anything that may. The tool answers a `524` by
-saying so rather than as a generic gateway failure.
+time: **nothing is returned until the run ends**, so the MCP client or a proxy on
+the way may give up first, which stops the run where it was and loses its result,
+usage and steps. Use `run_agent`, which streams, for anything longer than a
+minute or two. The tool answers a proxy's `524` by saying so rather than as a
+generic gateway failure.
 Only explicit `end_turn` consistent with the completion's finish reason can
 report success. Limits, refusal, missing or conflicting terminal fields remain
 errors with valid partial results. Nested failures preserve the agent computer,
@@ -2026,8 +2052,8 @@ The caller supplies the model key through `MANDALA_MODEL_KEY` on stdio or their
 own `X-Model-Key` header on HTTP. The account Authorization remains separate;
 HTTP never falls back to the operator's model key. Waiting heartbeats count
 notifications, not completed actions. A `progressToken` plus
-`resetTimeoutOnProgress` keeps the MCP client waiting, but not the hosted edge
-above; `max_steps` is neither a time cap nor a spend cap.
+`resetTimeoutOnProgress` keeps the MCP client waiting, but not a proxy on the
+way; `max_steps` is neither a time cap nor a spend cap.
 
 On both agent tools a failure status is read for what it is on these routes
 rather than for what it means elsewhere. The platform's own re-check of the

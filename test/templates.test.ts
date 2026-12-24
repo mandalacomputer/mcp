@@ -1009,7 +1009,7 @@ describe('check_template description', () => {
     const tool = (await client.listTools()).tools.find((t) => t.name === 'check_template');
     await close();
     expect(tool?.description).toContain(
-      'spec.hardware.disk_gb below the disk floor of its family or parent template (400)',
+      'spec.hardware.disk_gb below the disk floor of a spec.from parent you published yourself (400)',
     );
     expect(tool?.description).toContain("build into a family that is not your account's (403)");
   });

@@ -380,6 +380,8 @@ export function codeAdvice(err: APIError): string | undefined {
       return 'trial accounts can use private URLs only. Use access: "private", or tell the user a paid plan is needed for public access; retrying the same public request will not help';
     case 'PUBLIC_URL_LIMIT':
       return 'this computer already has as many public URLs as its plan allows, and this does not clear by waiting. Delete one it no longer needs (list_public_urls), point an existing one at this port with update_public_url, or say the plan is the limit';
+    case 'not_stopped':
+      return 'a snapshot of a macOS computer is taken only while it is stopped: stop it first, or, if the message says an operation has not settled, send the same call again in a moment';
     case 'PUBLIC_URLS_BLOCKED':
       return 'the platform has turned public URLs off for this computer or this account. It is not a role, a credential or anything wrong with the computer, and neither retrying nor waiting changes it: say so to the user, who can contact support if they think it is a mistake';
     case 'PUBLIC_URLS_DISABLED':
@@ -483,6 +485,7 @@ const CODE_STATUS: Readonly<Record<string, number | readonly number[]>> = {
   LABEL_TAKEN: 409,
   PUBLIC_ACCESS_REQUIRES_PLAN: 402,
   PUBLIC_URL_LIMIT: 409,
+  not_stopped: 409,
   PUBLIC_URLS_BLOCKED: 403,
   PUBLIC_URLS_DISABLED: 404,
   WORKSPACE_MOVING: 409,
@@ -1592,7 +1595,7 @@ export const neverSent = (err: unknown): boolean =>
  * each is reachable from: the wait tools are the only thing here that retries,
  * they poll with short requests, and a 504 on one of those is infrastructure
  * noise that clears. A 524 is only ever reached by holding a request open past
- * the ceiling below — so retrying it unchanged reproduces it exactly, at the
+ * a proxy's own ceiling — so retrying it unchanged reproduces it exactly, at the
  * same place, because the hop that gave up never saw how long the caller asked
  * to wait.
  *
@@ -1600,12 +1603,10 @@ export const neverSent = (err: unknown): boolean =>
  * wrap a create in, and a gateway timeout is the case where the platform has
  * most likely acted already (OPL-3724).
  *
- * Against `app.mandala.computer` that hop is Cloudflare and the ceiling is about
- * two minutes. Measured 2026-08-20: `sleep 130` died at 125.2s with
- * `timeout_s: 300` and at 125.3s with `timeout_s: 3600`, while `sleep 110`
- * returned normally at 110.6s. A foreground `exec` slower than that always ends
- * here; `background: true` is the shape that does not, because it answers as
- * soon as the command has started.
+ * The hosted platform answers a foreground `exec` for the whole of its
+ * `timeout_s`; a 524 comes from some other proxy on the way, whose ceiling is
+ * its own. `background: true` is the shape that does not meet one, because it
+ * answers as soon as the command has started.
  *
  * The abandoned command keeps running, which is why the next call on the same
  * computer often raises {@link ConflictError} — the guest agent is still busy
@@ -1768,9 +1769,9 @@ const BY_STATUS: Record<number, typeof APIError> = {
  * identically.
  *
  * Two statuses share this class and must NOT share all of this wording, which is
- * why the text is built per status rather than written once. The ceiling — about
- * two minutes, a larger `timeout_s` buying no time, `background: true` as the
- * shape that survives it — is a fact about a 524 specifically. A 504 comes from
+ * why the text is built per status rather than written once. The ceiling — a
+ * larger `timeout_s` buying no time, `background: true` as the shape that
+ * survives it — is a fact about a 524 specifically. A 504 comes from
  * any hop that gave up early, at no fixed deadline, and
  * {@link isTransientForPoll} says it is worth retrying unchanged; telling its
  * caller that retrying buys no time contradicts that and is false besides. Hedging on "if this was an exec" does
@@ -1791,11 +1792,9 @@ const GATEWAY_TIMEOUT_SHARED =
  */
 const GATEWAY_TIMEOUT_CEILING =
   ' — usually it has the request and is still working. Most often that is a foreground ' +
-  'exec, and if this one was, it ended this way after about two minutes however large a ' +
-  'timeout_s it was given: the ceiling belongs to the proxy, not to the platform, so on ' +
-  'that route a larger timeout_s buys no time, background: true with exec_poll is what ' +
-  'runs something slower, and the next call on that computer may report the guest agent ' +
-  'as busy with the command that outlived the request';
+  'exec, and if this one was, a larger timeout_s buys no time from that proxy; on Linux, ' +
+  'background: true with exec_poll is what runs something slower. The next call on that ' +
+  'computer may report the guest agent as busy with the command that outlived the request';
 
 /**
  * The 504 tail: no ceiling, no route-specific advice, and retrying is the move.

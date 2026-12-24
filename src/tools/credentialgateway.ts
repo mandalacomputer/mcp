@@ -120,7 +120,7 @@ const line = (b: Binding): string =>
 
 /** How the guest uses a binding, said once in the create. */
 const HOW =
-  'Only non-browser HTTP clients work through it (curl, an SDK with its base URL and API key set): no redirects, WebSocket upgrades or automatic retries. Answers stream as the provider sends them, server-sent events included; 7 MiB per request, 64 MiB per answer, 10 minutes per call. A call that fails after it was sent may still have done its work at the provider: check before retrying.';
+  "Only non-browser HTTP clients work through it (curl, an SDK with its base URL and API key set): no redirects, WebSocket upgrades or automatic retries. Answers stream as the provider sends them, server-sent events included; 7 MiB per request, 64 MiB per answer, 10 minutes per call. At most four calls at once per computer and per account, and 120 a minute per account; past that the gateway answers 429 with no Retry-After, and a provider's Retry-After is not passed on either, so back off. The gateway's own 403 usually means a wrong placeholder, a path or method outside the binding, or an origin that does not resolve; its own 403, 429 and 503 mean nothing was sent. A 502, or an answer cut short, may still have done its work at the provider: check before retrying.";
 
 /** For an x-api-key binding: how Claude Code and the Anthropic SDKs use it. */
 const anthropicHint = (b: Binding): string =>
@@ -212,7 +212,7 @@ export const registerCredentialGateway: Registrar = (server, session) => {
         origin: z
           .string()
           .describe(
-            'The exact HTTPS origin the secret may be sent to, e.g. `https://api.github.com`: no path, query, fragment, credentials or port.',
+            'The exact HTTPS origin the secret may be sent to, e.g. `https://api.github.com`: no path, query, fragment, credentials or port. The name is not looked up when the binding is made, so check its spelling: one that does not resolve, or resolves to a private address, makes every call answer 403.',
           ),
         path_prefix: z
           .string()

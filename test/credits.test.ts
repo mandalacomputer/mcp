@@ -79,7 +79,7 @@ describe('get_credits', () => {
   it.each([
     [
       { burn_micros_per_hour: 122_738, runway_seconds: 272_189 },
-      'cost $0.12 an hour now; the balance lasts about 75 h',
+      'the computers (macOS ones, charged by the day, left out) cost $0.12 an hour now; the balance lasts about 75 h.',
     ],
     [{ burn_micros_per_hour: 0, runway_seconds: null }, 'cost $0.00 an hour now.'],
     [{ burn_micros_per_hour: 122_738, runway_seconds: 3599 }, 'the balance lasts about 59 min'],

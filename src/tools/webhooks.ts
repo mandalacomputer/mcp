@@ -67,13 +67,13 @@ const filterArgs = (on: 'create' | 'update') => {
       .array(z.string())
       .optional()
       .describe(
-        `Event types to deliver: ${EVENT_TYPES.join(', ')}. ${omit} type. file.changed is never delivered to a webhook. An unknown type is refused by the platform with the current list.`,
+        `Event types to deliver: ${EVENT_TYPES.join(', ')}. ${omit} type. file.changed is never delivered to a webhook (use wait_for_file_change). Windows computers never send window.*, clipboard.changed, computer.ready or process.exited, and macOS computers send no webhook events of any type. An unknown type is refused by the platform with the current list.`,
       ),
     computers: z
       .array(z.string())
       .optional()
       .describe(
-        `Computer ids to deliver for, up to 64. ${omit} computer the key can see. Not checked against your computers — a subscription may name a computer you are about to create.`,
+        `Computer ids to deliver for, up to 64. ${omit} computer the key can see. Not checked against your computers — a subscription may name a computer you are about to create. Naming a macOS computer is accepted but delivers nothing: poll get_computer for it instead.`,
       ),
     enabled: z.boolean().optional().describe('Whether deliveries are made.'),
   };
@@ -282,7 +282,7 @@ function deliveriesLine(id: string, list: Delivery[], state?: string, before?: s
   if (!list.length) {
     if (state || before)
       return `No deliveries${state ? ` in state ${state}` : ''}${before ? ` queued before ${before}` : ''} for ${id}.`;
-    return `No deliveries recorded for ${id}. Either nothing it subscribes to has happened, or it was created too recently — test_webhook queues one you can watch for here.`;
+    return `No deliveries recorded for ${id}. Either nothing it subscribes to has happened, it was created too recently, or the computers it covers never send those events (macOS computers send none; Windows computers send no window.*, clipboard.changed, computer.ready or process.exited) — test_webhook queues one you can watch for here.`;
   }
   const counts = new Map<string, number>();
   for (const d of list)
@@ -341,7 +341,7 @@ export const registerWebhooks: Registrar = (server, session) => {
     'create_webhook',
     {
       title: 'Subscribe an endpoint to this account’s events',
-      description: `Subscribe an HTTPS endpoint to this account’s events. THE ANSWER CARRIES THE SIGNING SECRET ONCE — it is not readable again, so store it or hand it over before doing anything else. Each event is POSTed as the same JSON object wait_for_event hands you, byte for byte, signed with Standard Webhooks v1 headers (webhook-id, webhook-timestamp, webhook-signature); the receiver should verify the raw body, acknowledge with a 2xx before doing the work, and refuse a timestamp more than ${P.WEBHOOK_REPLAY_WINDOW_S} seconds off. A failing delivery gets eight attempts (seven retries) over about fourteen hours; an endpoint that keeps failing for a day is disabled. The url must be https, at most ${P.WEBHOOK_URL_MAX} characters, must not carry a username or password, and must resolve to a public address — a private or loopback address is refused. Paid plans allow ten subscriptions; an account with no plan allows none. Two bodies are not events: a gap delivery, sent whatever events filters on, says events were lost and the receiver should reconcile with a listing, and a test delivery has type webhook.test. While the account is suspended nothing is queued or sent, and events in that time are skipped for good, with no gap standing in for them. When a plan without webhooks ends a subscription it still receives computer.stopped for 24 hours. Events with source: "guest" (such as window.*, clipboard.changed and file.changed) reach webhooks at a limited rate per computer, and one whose data is over 16 KiB of JSON is not sent at all; both still reach wait_for_event. Window titles arrive cut to 1 KiB and window classes to 256 bytes, and a window.focused for the window that already has focus is not sent.`,
+      description: `Subscribe an HTTPS endpoint to this account’s events. THE ANSWER CARRIES THE SIGNING SECRET ONCE — it is not readable again, so store it or hand it over before doing anything else. Each event is POSTed as the same JSON object wait_for_event hands you, byte for byte, signed with Standard Webhooks v1 headers (webhook-id, webhook-timestamp, webhook-signature); the receiver should verify the raw body, acknowledge with a 2xx before doing the work, and refuse a timestamp more than ${P.WEBHOOK_REPLAY_WINDOW_S} seconds off. A failing delivery gets eight attempts (seven retries) over about fourteen hours; an endpoint that keeps failing for a day is disabled. The url must be https, at most ${P.WEBHOOK_URL_MAX} characters, must not carry a username or password, and must resolve to a public address — a private or loopback address is refused. Paid plans and pay as you go allow ten subscriptions per account; a trial, or an account with no plan, allows none (402). Two bodies are not events: a gap delivery, sent whatever events filters on, says events were lost and the receiver should reconcile with a listing, and a test delivery has type webhook.test. While the account is suspended nothing is queued or sent, and events in that time are skipped for good, with no gap standing in for them. The same happens while the person who created the subscription, or who last turned it back on, is suspended or has their seat suspended: it still reads enabled with no disabled_reason, and deliveries already queued are dropped with a last_error beginning "paused:". When a plan without webhooks ends a subscription it still receives computer.stopped for 24 hours. Events with source: "guest" (window.*, clipboard.changed and computer.ready) reach webhooks at a limited rate per computer, and one whose data is over 16 KiB of JSON is not sent at all; both still reach wait_for_event. Window titles arrive cut to 1 KiB and window classes to 256 bytes, and a window.focused for the window that already has focus is not sent.`,
       inputSchema: {
         url: z
           .string()
@@ -398,7 +398,7 @@ export const registerWebhooks: Registrar = (server, session) => {
     {
       title: 'Change a webhook subscription',
       description:
-        'Change the endpoint, the description, the filters, or whether it is enabled. Fields you leave out are kept as they are; name at least one. A new url is checked exactly as on create. enabled: true clears a disable the platform imposed for failures and starts fresh; enabled: false stops deliveries and records that you chose to. While the account’s plan includes no webhooks, enabled: true (and a new url) is refused with 402. The secret does not change — rotate_webhook_secret is for that.',
+        'Change the endpoint, the description, the filters, or whether it is enabled. Fields you leave out are kept as they are; name at least one. A new url is checked exactly as on create. enabled: true clears a disable the platform imposed for failures and starts fresh; enabled: false stops deliveries and records that you chose to; it does not hold events for later: most events while it is disabled are never sent, and a queued delivery that falls due then is dropped. While the account’s plan includes no webhooks, enabled: true (and a new url) is refused with 402. The secret does not change — rotate_webhook_secret is for that.',
       inputSchema: {
         ...webhookIdArg,
         url: z
@@ -450,7 +450,7 @@ export const registerWebhooks: Registrar = (server, session) => {
         const w = asRecord(body) as Webhook;
         if (!carriesSecret(w)) {
           return refused(
-            `The rotate on ${webhook_id} answered with ${shapeOf(body)} and no \`secret\`, so the new signing secret is NOT in this answer and cannot be read back. THE ROTATE MAY HAVE HAPPENED — and if it did, the old secret is already on its 24-hour clock and deliveries will start failing signature checks when it runs out. Do not retry blindly: a second rotation may immediately remove the original secret still deployed at the receiver from the signing pair, ending the rest of its 24-hour grace period. Coordinate recovery with whoever updates the receiver so the next secret can be stored and deployed as soon as it is returned. Consider temporarily stopping deliveries first by calling update_webhook with enabled: false, then rotate once, deploy the returned secret, and re-enable deliveries.`,
+            `The rotate on ${webhook_id} answered with ${shapeOf(body)} and no \`secret\`, so the new signing secret is NOT in this answer and cannot be read back. THE ROTATE MAY HAVE HAPPENED — and if it did, the old secret is already on its 24-hour clock and deliveries will start failing signature checks when it runs out. Do not retry blindly: a second rotation may immediately remove the original secret still deployed at the receiver from the signing pair, ending the rest of its 24-hour grace period. Coordinate recovery with whoever updates the receiver so the next secret can be stored and deployed as soon as it is returned. Leave the subscription enabled while you do this: a delivery the receiver refuses is retried for about fourteen hours, whereas events during enabled: false are lost rather than held.`,
             body,
           );
         }
@@ -502,7 +502,7 @@ export const registerWebhooks: Registrar = (server, session) => {
     {
       title: 'List a webhook’s deliveries',
       description:
-        'Deliveries to one subscription, newest first by when they were queued — the newest hundred unless limit says fewer — each with its state (pending, in_flight, delivered, exhausted or dropped), its attempt count, and the HTTP status or one-line error of its newest attempt. This is where a delivery that ran out of attempts, or was dropped because the queue was full, shows up — while the account is active, nothing is dropped silently. Events dropped while the queue is full are one dropped delivery per stretch, for the first of them, whose last_error counts them (`queue full: N events dropped`, or `queue full` for one): read the count from last_error rather than counting rows. A delivery exhausts about fourteen hours after it was queued, so on a busy subscription it is far from the newest: pass state: "exhausted" (or "dropped"), or page back with before. A page with as many rows as limit may have older ones behind it; a shorter page is the last. Finished deliveries are kept until seven days after they were queued, and at most the newest 200 in each finished state (delivered, exhausted, dropped), so on a busy subscription an older one can be gone much sooner; pending ones are kept until they finish. The one-line error is an open set — `timeout`, `dns`, `refused`, `reset`, `unreachable`, `tls`, `redirect`, `address refused`, `status NNN` and others — and a dropped delivery says why it was dropped. Each carries the event’s cursor, which is what to pass as since to the socket to read on from that point.',
+        'Deliveries to one subscription, newest first by when they were queued — the newest hundred unless limit says fewer — each with its state (pending, in_flight, delivered, exhausted or dropped), its attempt count, and the HTTP status or one-line error of its newest attempt. This is where a delivery that ran out of attempts, or was dropped because the queue was full, shows up — while the account and the person the subscription answers for are active, nothing is dropped silently. Events dropped while the queue is full are one dropped delivery per stretch, for the first of them, whose last_error counts them (`queue full: N events dropped`, or `queue full` for one): read the count from last_error rather than counting rows. A delivery exhausts about fourteen hours after it was queued, so on a busy subscription it is far from the newest: pass state: "exhausted" (or "dropped"), or page back with before. A page with as many rows as limit may have older ones behind it; a shorter page is the last. Finished deliveries are kept until seven days after they were queued, and at most the newest 200 in each finished state (delivered, exhausted, dropped), so on a busy subscription an older one can be gone much sooner; pending ones are kept until they finish. The one-line error is an open set — `timeout`, `dns`, `refused`, `reset`, `unreachable`, `tls`, `redirect`, `address refused`, `status NNN` and others — and a dropped delivery says why it was dropped. Each carries the event’s cursor, which is what to pass as since to the socket to read on from that point.',
       inputSchema: {
         ...webhookIdArg,
         state: z
@@ -562,7 +562,7 @@ export const registerWebhooks: Registrar = (server, session) => {
     {
       title: 'Delete a webhook subscription',
       description:
-        'Remove a subscription and every delivery record it holds, pending ones included. Nothing more is sent to the endpoint. Irreversible: a new subscription to the same url gets a new id and a new secret. To stop deliveries without losing the record, update_webhook with enabled: false instead.',
+        'Remove a subscription and every delivery record it holds, pending ones included. Nothing more is sent to the endpoint. Irreversible: a new subscription to the same url gets a new id and a new secret. To stop deliveries without losing the record, update_webhook with enabled: false instead (events while it is disabled are not held for later).',
       inputSchema: {
         ...webhookIdArg,
         confirm: z

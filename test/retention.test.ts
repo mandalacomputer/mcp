@@ -134,7 +134,9 @@ describe('snapshot_schedule', () => {
     const text = textOf(
       await call('snapshot_schedule', { set: { enabled: true, hour: 3, minute: 30 } }),
     );
-    expect(text).toContain('Snapshot scheduled for 03:30 UTC.');
+    expect(text).toContain(
+      'Snapshot scheduled for 03:30 UTC, starting from the next window: if that time has already passed today, the first is tomorrow.',
+    );
     expect(text).not.toContain('DISABLED');
     await close();
   });

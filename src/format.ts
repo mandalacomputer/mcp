@@ -844,9 +844,14 @@ export function describe(c: Computer): string {
   // nothing, and `null` is the platform saying it could not check — not that
   // nothing is pending.
   if (c.secrets_delivering === true) bits.push('its secrets are still on their way in');
-  if (c.secrets_pending === true) bits.push('a change to its secrets is pending until it restarts');
+  if (c.secrets_pending === true)
+    bits.push(
+      'a change to its secrets is pending until it restarts (on macOS, until it is stopped and started)',
+    );
   else if (c.secrets_pending === null)
-    bits.push('whether its secrets are current is unknown until it restarts');
+    bits.push(
+      'whether its secrets are current is unknown until it restarts (on macOS, until it is stopped and started)',
+    );
   if (typeof c.secrets_error === 'string' && c.secrets_error.trim())
     bits.push(`secrets not delivered: ${c.secrets_error.trim()}`);
   // The proxy by its server, and its credentials secret when it has one: the

@@ -348,10 +348,12 @@ or for one or two actions. The rules there:
   start versus one that has not painted yet. Match on `class`, not `title`.
 - `open_url` puts a page on the screen. `exec` runs as root with **no
   display** — a GUI program started without `desktop: true` cannot draw.
-- Anything slower than a few seconds wants `exec` with `background: true`,
-  then `exec_poll` or `wait_for_event` for `process.exited`. A foreground
-  command past about two minutes is abandoned by a proxy whatever `timeout_s`
-  says, and the work keeps running in the guest unread.
+- On a Linux computer anything slower than a few seconds wants `exec` with
+  `background: true`, then `exec_poll` or `wait_for_event` for
+  `process.exited`. Windows and macOS refuse background commands: set
+  `timeout_s` as high as the command needs, up to 600. A foreground command
+  returns nothing until it ends, so your MCP client may give up first, and the
+  work then keeps running in the guest unread.
 - Text into a field on Linux or Windows: `write_clipboard` then `press_key` with
   `keys: ["ctrl","v"]` — two names, not the string `"ctrl+v"`. Key names are X
   keysyms: `"Return"`, not `"Enter"`.
@@ -402,7 +404,8 @@ on trials.** Public means anyone with the link can open it; trials cannot reques
 public access. Pass `access: "private"` unless the user wants it open to everyone.
 Private URLs accept an account API key (workspace-scoped keys must match the
 computer's workspace), or browser sign-in through the dashboard's Open button.
-The app must listen on `0.0.0.0`, not `127.0.0.1`. A label is never
+The app must listen on `0.0.0.0`, not `127.0.0.1`. The URL answers 503 while the
+computer is stopped or suspended, and a visit never starts it. A label is never
 given to a second account: after `delete_public_url` it stays with this account,
 which may use it again unless the platform has blocked it, and a label another
 account has ever held reads as taken. Delete URLs you no longer need; a computer
@@ -448,9 +451,10 @@ application — stops being something you redo.
   rather than letting a 60-second default cancel a call while the platform goes
   on copying.
 - `delete_snapshot` waits too, and for the opposite thing: a deletion is
-  finished when the row **goes**, and one that stays is one that stalled. The
-  platform retries those itself, so a wait that runs out is something to watch
-  rather than repeat — and a 409 saying the snapshot is already being deleted
+  finished when the row **goes**. After a wait that runs out, a row reading
+  `deleting` is one the platform finishes itself, so watch it; one still in its
+  earlier state may have failed with nothing destroyed, so call
+  `delete_snapshot` again. A 409 saying the snapshot is already being deleted
   means the platform is doing it, not that you should delete something else.
 - Read `state` in `list_snapshots` before acting, on every row rather than on
   the newest: a capture still being taken reads `capturing` and restore, clone

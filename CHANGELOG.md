@@ -53,6 +53,54 @@ are wording changes, and they are behaviour changes in the way that matters.
 - `suspend_computer` refused with `507` `insufficient_storage` on a macOS
   computer says that nothing was paused or saved and the computer is still
   running, instead of that the outcome is unknown.
+- `exec`, `run_agent_chat`, the `524` advice, the README and the plugin skill no
+  longer say the hosted platform cuts a request at about two minutes. `timeout_s`
+  works up to 600; what may give up first is the MCP client or a proxy on the
+  way. `exec` also says that a Windows command must be a single line, and that
+  output is cut at 4 MiB per stream on macOS rather than 16.
+- Tool descriptions now say what differs on a macOS computer:
+  `restart_computer` is refused while secrets are bound (stop and start it
+  instead); `create_computer` has a fixed screen size and one disk size;
+  `create_snapshot` takes a disk snapshot of a stopped computer only, and its
+  `409 not_stopped` has advice of its own; `clone_computer` refuses a suspended
+  source; `restore_snapshot` answers when the boot has started, not finished,
+  and is refused while secrets are bound; and the input tools refuse a resized
+  or JPEG `screenshot`.
+- `read_clipboard`, `write_clipboard` and `get_desktop_url` say that installing
+  the missing clipboard package in the guest fixes their `400`, instead of that
+  nothing can.
+- `window_action` says that `close` asks the application, which may show a save
+  prompt, instead of that it cannot be undone. A close whose answer still has a
+  window says the window was still open.
+- `move_computer` says to leave the computer stopped until the move ends, in its
+  description and when the wait ends first.
+- `check_template` says that it reports a `disk_gb` below the floor of one of the
+  platform's families or a `system/` parent.
+- `snapshot_schedule` says when an old newest snapshot is not a missed backup,
+  and that a new or changed schedule starts from its next window.
+- The webhook tools say that macOS computers send no webhook events, which events
+  Windows computers never send, that `file.changed` never reaches a webhook, that
+  events while a subscription is disabled are lost rather than held, that a
+  subscription is paused while the person it answers for is suspended, and that
+  trials have none. An unreadable `rotate_webhook_secret` answer no longer
+  recommends disabling the subscription first.
+- `get_usage` says macOS computers are in none of its figures, and `get_credits`
+  that its hourly cost leaves them out while the runway allows for their daily
+  charge.
+- `get_account` gives the disk room for a create or resize as an upper bound, and
+  says what else the platform counts.
+- Secret bindings list the reserved `env` names, and `delete_secret` warns that a
+  computer whose egress proxy signs in with the secret loses its outbound
+  network.
+- `create_credential_gateway_binding` says that an origin that does not resolve
+  makes every call answer `403`, and gives the call limits. `create_public_url`
+  says the URL answers `503` unless the computer is running, and gives the time
+  limits.
+- `get_operation` and `wait_for_operation` list a macOS create among the
+  operations that stay `running`.
+- The README says that a graceful stop can be refused with `409 contention`, that
+  a snapshot whose deletion failed needs a second `delete_snapshot`, and where a
+  file-bound secret is on macOS.
 
 ## [0.36.2] - 2026-12-20
 
