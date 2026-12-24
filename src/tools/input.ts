@@ -337,7 +337,7 @@ const afterArgs = (limit?: string) => ({
     .boolean()
     .default(false)
     .describe(
-      `Act and look in one call: answer with a fresh picture of the screen after the action, as image content the way the screenshot tool returns one, taken about 0.7 s after the action (settle_ms). It saves the separate screenshot call and costs what the action and a screenshot cost apart. If the picture cannot be taken the action still happened, and the answer says why.${limit ? ` ${limit}` : ''}`,
+      `Act and look in one call: answer with a fresh picture of the screen after the action, as image content the way the screenshot tool returns one, taken about 0.7 s after the action (settle_ms). It saves the separate screenshot call and costs what the action and a screenshot cost apart. If the picture cannot be taken the action still happened, and the answer says why. On a macOS computer leave out screenshot_width, screenshot_scale, screenshot_quality and screenshot_format: jpeg. There the picture is always the full-size PNG, and giving one of them refuses the whole call with 409 and sends no input.${limit ? ` ${limit}` : ''}`,
     ),
   settle_ms: z
     .number()

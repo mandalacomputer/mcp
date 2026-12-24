@@ -125,8 +125,8 @@ const failedAgent = z.object({
  * `{error: string}` is the platform refusing before any run started (the role
  * gate, a bad body, a suspension, the meter), so it keeps the status advice
  * every other tool gets: nothing ran, nothing was billed, and a viewer's 403 is
- * the role. Without a JSON body the status is a proxy's, and the one this route
- * meets by design is the hosted edge's cut on a request that is not streaming.
+ * the role. Without a JSON body the status is a proxy's, and a 524 there is one
+ * that gave up on a request that is not streaming.
  */
 function runAdvice(error: APIError): string | undefined {
   if (isRecord(error.body)) {
@@ -134,15 +134,15 @@ function runAdvice(error: APIError): string | undefined {
       ? agentRunAdvice(error.status, error.reason, 'run_agent_chat')
       : undefined;
   }
-  if (edgeCut(error)) return EDGE_CUT.advice;
+  if (proxyGaveUp(error)) return PROXY_GAVE_UP.advice;
   return undefined;
 }
 
 /**
- * The hosted edge cuts a request that is not streaming after about 120 seconds
- * with a 524 that carries no JSON body (none at all, or the edge's own page),
- * and this tool's request never streams. The platform ties the run to the
- * request, so the cut stops the run where it was and loses its result, usage
+ * A proxy that gives up on a request answers a 524 that carries no JSON body
+ * (none at all, or the proxy's own page), and this tool's request never
+ * streams, so it sends nothing until the run ends. The platform ties the run to
+ * the request, so that stops the run where it was and loses its result, usage
  * and steps.
  *
  * `detail` stands in for the message, not beside it: the shared gateway text
@@ -150,8 +150,9 @@ function runAdvice(error: APIError): string | undefined {
  * foreground exec and false here, and one answer cannot say both (OPL-5445).
  * `advice` is the rest of the account, given in place of the status advice.
  */
-const EDGE_CUT = {
-  detail: 'The hosted edge cut this request after about 120 seconds, because it does not stream',
+const PROXY_GAVE_UP = {
+  detail:
+    'A proxy on the way gave up on this request before the run ended, because it does not stream',
   advice:
     'the run was stopped where it was, and its result, usage and steps were lost with it. Steps it took were still billed and may have changed the computer, so take a screenshot before deciding what is left, and use run_agent, which streams, for a task that can take longer. Do not call run_agent_chat again with the same task',
 } as const;
@@ -173,8 +174,8 @@ function chatRateLimitAdvice(error: RateLimitError): string | undefined {
   return `a rate limit. This answer carried no readable record of the run, so a run may already have taken steps that changed the computer and were billed: take a screenshot to see what took effect before sending the task again, and ${wait}`;
 }
 
-/** A 524 with no JSON record body is the edge's cut, not the platform's answer. */
-const edgeCut = (error: APIError): boolean => error.status === 524 && !isRecord(error.body);
+/** A 524 with no JSON record body is a proxy giving up, not the platform's answer. */
+const proxyGaveUp = (error: APIError): boolean => error.status === 524 && !isRecord(error.body);
 
 function chatFailure(error: unknown): CallToolResult {
   if (!(error instanceof APIError)) return failed(error);
@@ -212,8 +213,8 @@ function chatFailure(error: unknown): CallToolResult {
     (nested === undefined ? originWording(error) : undefined) ??
     (isRecord(error.body)
       ? (messageFromBody(error.body) ?? 'Chat request failed without a usable error message')
-      : edgeCut(error)
-        ? EDGE_CUT.detail
+      : proxyGaveUp(error)
+        ? PROXY_GAVE_UP.detail
         : apiErrorMessage(error));
   const result = failed(
     new APIError(detail, error.status, { ...projected, error: detail }, error.retryAfterMs, error),
@@ -281,7 +282,7 @@ export const registerChat: Registrar = (server, session) => {
     'run_agent_chat',
     {
       title: 'Drive the computer with BYOK textual chat',
-      description: `Run the same hosted computer agent using OpenAI-shaped textual messages and JSON-only results (stream:false). The last user message is the task; system messages provide standing instructions; the user and assistant messages before it are given to the model as the conversation so far, told they are done. With thread_id, the thread's own turns are the conversation instead and earlier messages are not read, so the last user message alone is enough. Unless it sent store: false, every run that acts or answers is kept in a thread, and agent.thread_id in the answer continues it. This is BYOK computer control, not hosted inference or a chat UI. The computer must already be running. Bills the caller's configured Anthropic or OpenAI key. A GPT or o-series model selects OpenAI; a Claude model selects Anthropic. SHORT TASKS ONLY: on the hosted API a request that does not stream is cut at the edge after about 120 seconds (HTTP 524), which stops the run and loses its result, usage and steps, and the default 20 steps can take longer than that. Use run_agent, which streams, for anything longer. Progress counts waiting heartbeats, not completed actions; progressToken plus resetTimeoutOnProgress keeps only the MCP client waiting, not the edge. Never automatically replay a failed run. ${PAUSED_FOR_UPDATE}`,
+      description: `Run the same hosted computer agent using OpenAI-shaped textual messages and JSON-only results (stream:false). The last user message is the task; system messages provide standing instructions; the user and assistant messages before it are given to the model as the conversation so far, told they are done. With thread_id, the thread's own turns are the conversation instead and earlier messages are not read, so the last user message alone is enough. Unless it sent store: false, every run that acts or answers is kept in a thread, and agent.thread_id in the answer continues it. This is BYOK computer control, not hosted inference or a chat UI. The computer must already be running. Bills the caller's configured Anthropic or OpenAI key. A GPT or o-series model selects OpenAI; a Claude model selects Anthropic. SHORT TASKS ONLY: nothing is returned until the run ends, so your MCP client or a proxy on the way may give up first, which stops the run and loses its result, usage and steps. Use run_agent, which streams, for anything longer. Progress counts waiting heartbeats, not completed actions; progressToken plus resetTimeoutOnProgress keeps only the MCP client waiting. Never automatically replay a failed run. ${PAUSED_FOR_UPDATE}`,
       inputSchema: {
         computer_id: computerSchema,
         messages: z

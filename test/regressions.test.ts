@@ -2660,7 +2660,7 @@ describe('a proxy giving up is not reported as a bare status', () => {
   });
 
   it('keeps the ceiling on the status that has one, not on the class', () => {
-    // 504 and 524 share a class and cannot share this wording. The two-minute
+    // 504 and 524 share a class and cannot share this wording. The
     // ceiling, "a larger timeout_s buys no time" and "background: true is what
     // runs something slower" are facts about a 524. A 504 comes from any hop at
     // no fixed deadline — an exec with timeout_s: 30 can take one after three
@@ -2679,7 +2679,8 @@ describe('a proxy giving up is not reported as a bare status', () => {
     // 524 keeps all of it, still hedged on the route, because a screenshot or a
     // listing can meet the same ceiling and neither takes a timeout_s.
     const ceiling = errorForStatus(524, 'HTTP 524').message;
-    expect(ceiling).toMatch(/about two minutes/);
+    expect(ceiling).toContain('a larger timeout_s buys no time from that proxy');
+    expect(ceiling).not.toMatch(/two minutes/);
     expect(ceiling).not.toMatch(/Re-run it with/);
     const hedge = ceiling.indexOf('if this one was');
     expect(hedge).toBeGreaterThan(-1);
@@ -3809,6 +3810,11 @@ describe('the tools our own prose tells a model to call', () => {
     // OPL-7737: the code a macOS suspend is refused with when its host lacks
     // the disk space to save the session. Not a tool.
     'insufficient_storage',
+    // OPL-7741: the code a snapshot of a macOS computer that is not stopped is
+    // refused with, a webhook's field, and a computer's proxy setting.
+    'not_stopped',
+    'disabled_reason',
+    'egress_proxy',
   ]);
 
   it('names only tools that exist', async () => {
@@ -4371,8 +4377,8 @@ describe('a window action whose outcome came back unknown', () => {
   // out, but only the wait loops ask it, and they replay reads. The exposure is
   // the MODEL: it met a timeout under a message ending "the same call again is
   // the move", written for the reads and creates that wording is true of. For a
-  // `move` a second attempt is untidy; for a `close` it is destructive, and
-  // there is no undo for a document that was holding unsaved work.
+  // `move` a second attempt is untidy; a `close` asks the application, so the
+  // window may be gone, closing, or showing a save prompt.
   const real = globalThis.fetch;
   const answering = (status: number, body?: Record<string, unknown>) =>
     (globalThis.fetch = (async () =>
@@ -4405,7 +4411,7 @@ describe('a window action whose outcome came back unknown', () => {
     expect(text).not.toContain('the same call again is the move');
   });
 
-  it('says the destructive thing about close and not about the rest', async () => {
+  it('says a close may be waiting on a save prompt, and not so of the rest', async () => {
     answering(504);
     const { call, close } = await connect();
     const closing = said(await call('window_action', { window_id: '0x2600003', action: 'close' }));
@@ -4419,12 +4425,12 @@ describe('a window action whose outcome came back unknown', () => {
     );
     await close();
 
-    expect(closing).toContain('no undo');
-    expect(closing).toMatch(/window id is not reserved forever/);
+    expect(closing).toContain('showing a save prompt');
+    expect(closing).toContain('If list_windows no longer has it, the close is done');
     // The others are untidy on a repeat, and saying otherwise would train the
     // model to distrust an answer that is usually harmless.
     expect(resizing).toContain('untidy rather than destructive');
-    expect(resizing).not.toContain('no undo');
+    expect(resizing).not.toContain('save prompt');
   });
 
   it.each([
@@ -4485,7 +4491,7 @@ describe('a window action whose outcome came back unknown', () => {
   });
 
   it('covers the ceiling as well as the deadline, because both leave it unknown', async () => {
-    // A 524 is the same event reached from the proxy's two-minute ceiling
+    // A 524 is the same event reached from a proxy's ceiling
     // instead of from the guest's silence, and it carries the stronger form of
     // the same fact: the platform very likely has the request and is working on
     // it. Repeating a close through one is the worse version of the same bug.
@@ -6122,7 +6128,9 @@ describe('exec output arrives as base64', () => {
     await close();
 
     // `exit 0` on its own is the shape this sentence exists to prevent.
-    expect(said(res)).toContain('STDERR TRUNCATED');
+    expect(said(res)).toContain(
+      'STDERR TRUNCATED at the output cap (16 MiB per stream, 4 MiB on macOS)',
+    );
     expect(said(res)).not.toContain('STDOUT');
   });
 

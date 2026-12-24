@@ -516,6 +516,10 @@ const POWER_NEXT: Record<string, string> = {
     ' wait_for_computer with until="guest" is what says when the desktop is back — and, on a computer with secrets bound, when they have been delivered again, where the platform reports that redelivery. Where it does not, the wait can return a few seconds before they land, so a command that finds a secret unset just after a restart is worth retrying.',
 };
 
+/** What to do while a move this server stopped watching goes on. */
+const LEAVE_STOPPED =
+  'Leave the computer stopped until list_moves shows the move is no longer live.';
+
 const POWER_DESCRIPTIONS: Record<string, string> = {
   start:
     "Boot a computer, or resume a suspended one — a resume restores the saved session, same processes and windows, in about a second. A resumed guest's clock is set to the current time within a few seconds, best effort through its guest agent (one whose agent does not answer keeps the old time until NTP corrects it), and the desktop panel's clock can show the old time for up to a minute after that.",
@@ -523,7 +527,7 @@ const POWER_DESCRIPTIONS: Record<string, string> = {
   suspend:
     "Write the guest's RAM to disk and give the host its memory back. A pause, not a stop: start_computer resumes the same session. A computer that holds secrets suspends only on a host that seals saved sessions (its memory is encrypted on the way to disk); elsewhere, and while its secrets are still being delivered, it is refused with 409. Only a 409 with reason contention clears by waiting; reason unsupported clears only with a stop and a start (or support repairing the host), and a 409 with no reason is unclassified — the guest did not say whether its secrets reached the boot it is running — so do not loop on either. After a change to its secret bindings that dropped a secret or moved one to another revision while it ran, it cannot be suspended until it restarts, since its memory may still hold the old value. A 503 can also mean the host lacks the disk space to save this computer's memory right now. On a macOS computer that is a 507 with code insufficient_storage: nothing was paused or saved and it is still running, so try later with a new idempotency_key (or none), or stop it if ending its session is acceptable. A refusal (400, 409 or 503) that says suspend_outcome: not_started means this attempt was refused before it began pausing or saving, so the same call can be sent again with the same idempotency_key; it says nothing about the computer's current state, which may be stopped or still paused from an earlier attempt (for example held for disk-space recovery, where stop_computer discards the paused session), so read get_computer for it. A refusal WITHOUT it may already have saved the session: call get_computer before any other lifecycle action, because stop_computer discards a saved session.",
   restart:
-    'Reset the computer, like the reset button — not a fresh boot, so a change that needs a new machine shape (a resize) needs a stop and a start instead. A suspended computer is refused with 409: start it to resume, or stop it to discard the session. A stopped computer with no secrets bound is started instead; one with secrets bound is refused with 409 while stopped (start it, which delivers them) or while its secrets are being delivered, and otherwise gets its secrets again as it comes back up, a few seconds after it reads running: wait_for_computer with until="guest" waits for them where the platform reports that redelivery, and where it does not, a command run in those seconds can see them unset. A restart issues new desktop credentials and closes open desktop connections, so a get_desktop_url link from before it stops working.',
+    'Reset the computer, like the reset button — not a fresh boot, so a change that needs a new machine shape (a resize) needs a stop and a start instead. A suspended computer is refused with 409: start it to resume, or stop it to discard the session. A stopped computer with no secrets bound is started instead; one with secrets bound is refused with 409 while stopped (start it, which delivers them) or while its secrets are being delivered, on macOS always, running or stopped (reason unsupported: use stop_computer then start_computer, which delivers them), and otherwise gets its secrets again as it comes back up, a few seconds after it reads running: wait_for_computer with until="guest" waits for them where the platform reports that redelivery, and where it does not, a command run in those seconds can see them unset. A restart issues new desktop credentials and closes open desktop connections, so a get_desktop_url link from before it stops working.',
 };
 
 /**
@@ -1230,7 +1234,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
     {
       title: 'Move a computer to a host that can run a bigger size',
       description:
-        'Grow a computer past what its current host can run, by moving it to another host in the same region first. Only call this after update_computer has refused a resize and said a move is possible: it is the second half of that refusal and nothing else. THIS MOVES THE MACHINE TO DIFFERENT HARDWARE and copies its disk to get there — say so before you call it. The computer must be STOPPED (suspended is not stopped here: a saved desktop only loads on the host that wrote it, so resume and stop it, or discard the session). One move runs per account at a time. Everything is decided again when this runs, so it can still refuse. Waits for the outcome and reports it, reporting progress while it waits so a client that sends a progressToken and sets resetTimeoutOnProgress can hold the request open; list_moves reads the outcome if the wait runs out, and is the answer for a client that cannot.',
+        'Grow a computer past what its current host can run, by moving it to another host in the same region first. Only call this after update_computer has refused a resize and said a move is possible: it is the second half of that refusal and nothing else. THIS MOVES THE MACHINE TO DIFFERENT HARDWARE and copies its disk to get there — say so before you call it. The computer must be STOPPED (suspended is not stopped here: a saved desktop only loads on the host that wrote it, so resume and stop it, or discard the session). Leave it stopped until the move ends: if it is started before the disk copy begins, the move ends failed with nothing moved. One move runs per account at a time. Everything is decided again when this runs, so it can still refuse. Waits for the outcome and reports it, reporting progress while it waits so a client that sends a progressToken and sets resetTimeoutOnProgress can hold the request open; list_moves reads the outcome if the wait runs out, and is the answer for a client that cannot.',
       inputSchema: {
         ...idArg,
         // Required, unlike every other field here, and unlike the same argument
@@ -1327,8 +1331,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
             if (extra.signal?.aborted) {
               return refused(
                 `Cancelled while waiting for ${id} to move. THE MOVE IS STILL RUNNING — nothing was stopped, ` +
-                  `because a disk crossing between two hosts cannot be called back. list_moves says where it ` +
-                  `got to.`,
+                  `because a disk crossing between two hosts cannot be called back. ${LEAVE_STOPPED}`,
                 last,
               );
             }
@@ -1354,7 +1357,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
               if (!isTransientForPoll(err)) {
                 return refused(
                   `${errorLine(err)}\n\nTHE MOVE IS STILL RUNNING — this ` +
-                    `was the poll failing, not the move. list_moves says where it got to.`,
+                    `was the poll failing, not the move. ${LEAVE_STOPPED}`,
                   last,
                 );
               }
@@ -1429,9 +1432,9 @@ export const registerComputers: Registrar = (server, session, opts) => {
           return refused(
             blocked
               ? `Gave up watching after ${timeout_s}s; the platform could not be asked — the last attempt said: ` +
-                  `${blocked}. THE MOVE IS STILL RUNNING. list_moves says where it got to.`
+                  `${blocked}. THE MOVE IS STILL RUNNING. ${LEAVE_STOPPED}`
               : `Still moving after ${timeout_s}s, which a large disk takes. THE MOVE IS STILL RUNNING and ` +
-                  `nothing was changed by giving up on the wait. list_moves says where it got to.`,
+                  `nothing was changed by giving up on the wait. ${LEAVE_STOPPED}`,
             last,
           );
         } finally {
@@ -1483,7 +1486,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
     {
       title: 'Read what this account has used',
       description:
-        'What this account has used: running hours weighted by cores and memory, the storage it holds, and the per-computer breakdown behind the totals. Read it before and after a batch to monitor resource use. These measurements do not add a runtime charge to a monthly subscription, and AI-credit usage is separate; on pay as you go compute and disk are priced from them, get_credits is the record of what was charged, and the two need not match. Defaults to the current billing period (on pay as you go, the calendar month). READ THE FIRST LINE OF THE ANSWER: usage history that is missing makes the totals too LOW rather than absent, and that line is the only thing that says so.',
+        'What this account has used: running hours weighted by cores and memory, the storage it holds, and the per-computer breakdown behind the totals. Read it before and after a batch to monitor resource use. These measurements do not add a runtime charge to a monthly subscription, and AI-credit usage is separate; on pay as you go compute and disk are priced from them, get_credits is the record of what was charged, and the two need not match. Defaults to the current billing period (on pay as you go, the calendar month). READ THE FIRST LINE OF THE ANSWER: usage history that is missing makes the totals too LOW rather than absent, and that line is where the answer says so. macOS computers are never in these figures: their hours, disk and snapshots are left out of every total and of the per-computer list, and nothing in the answer flags it. Where a Mac is charged for on pay as you go, it is by the UTC day, as a `compute` entry in get_credits.',
       inputSchema: {
         from: z
           .string()
@@ -2072,9 +2075,9 @@ export const registerComputers: Registrar = (server, session, opts) => {
                   : 'TO MOVE TEXT, use read_clipboard and write_clipboard. They need nothing of the ' +
                     "hardware, but on Linux they require a desktop image with its desktop's clipboard tool " +
                     'installed: xclip on X11, wl-clipboard (wl-paste/wl-copy) on Wayland images such as ' +
-                    'Omarchy. An image without that tool gets a permanent 400 from both tools that names ' +
-                    'it; changing runtime state or retrying cannot fix that image dependency. Where it is ' +
-                    'present, prefer the ' +
+                    'Omarchy. An image without that tool gets a 400 from both tools that names it, which ' +
+                    'retrying or restarting does not clear: install that package in the guest with exec ' +
+                    '(it runs as root). Where it is present, prefer the ' +
                     'tools, and do not start by asking a person to paste into the desktop. ' +
                     'They also work on Windows, through the signed-in desktop session. Do NOT reach for xclip through exec instead: exec runs a login shell, so ' +
                     "the guest user's profile prints onto the same output your command does, ahead of it, " +
@@ -2150,13 +2153,13 @@ export const registerComputers: Registrar = (server, session, opts) => {
           .min(1)
           .optional()
           .describe(
-            "The template's own disk is a FLOOR, not a default — read it from list_templates. A smaller number is raised to it silently and the raised figure counts against storage limits, so asking for less than the template needs spends more of the plan's disk pool than the number here suggests and can be refused outright.",
+            "The template's own disk is a FLOOR, not a default — read it from list_templates. A smaller number is raised to it silently and the raised figure counts against storage limits, so asking for less than the template needs spends more of the plan's disk pool than the number here suggests and can be refused outright. On a macOS template it is also the only size offered: a larger number is refused with a 422, so leave this out.",
           ),
         resolution: z
           .string()
           .optional()
           .describe(
-            'WIDTHxHEIGHT or WIDTHxHEIGHTxDEPTH, 640x480 to 3840x2160, even numbers, depth 16, 24 or 32 (24 when left out); anything else is refused. Create-time only — the display is a QEMU property and there is no route that changes it later. Defaults to 1280x800x24.',
+            'WIDTHxHEIGHT or WIDTHxHEIGHTxDEPTH, 640x480 to 3840x2160, even numbers, depth 16, 24 or 32 (24 when left out); anything else is refused. Create-time only — the display is a QEMU property and there is no route that changes it later. Defaults to 1280x800x24. On a macOS template the screen size is fixed, so leave this out: a plain WIDTHxHEIGHT is ignored, and one with a depth is refused with a 400.',
           ),
         start: z.boolean().optional().describe('Boot it immediately. True by default.'),
         secrets: secretBindingsSchema(false)
@@ -2339,7 +2342,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
     {
       title: 'Clone a computer',
       description:
-        'Copy a computer\'s current disk to a new computer — the fork half of snapshot-and-fork. The source is untouched and must be stopped or suspended: a running source is refused with 409. The answer arrives as soon as the copy exists, reading status "building" while its disk is copied — wait for that to finish before starting it. The copy keeps the source\'s size and resolution (its disk carries a desktop laid out at that size), lands stopped, and has no secrets bound.',
+        'Copy a computer\'s current disk to a new computer — the fork half of snapshot-and-fork. The source is untouched and must be stopped or suspended: a running source is refused with 409. A macOS source must be stopped with no saved session: a suspended one is refused with 409 reason unsupported, so stop it (which discards the session) or resume it and then stop it. The answer arrives as soon as the copy exists, reading status "building" while its disk is copied — wait for that to finish before starting it. The copy keeps the source\'s size and resolution (its disk carries a desktop laid out at that size), lands stopped, and has no secrets bound.',
       inputSchema: {
         ...idArg,
         name: z.string().optional().describe('A name for the copy.'),

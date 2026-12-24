@@ -375,8 +375,9 @@ describe('the webhooks CRUD', () => {
     expect(text).toMatch(/second rotat(?:e|ion).*immediately/is);
     expect(text).toMatch(/original secret.*receiver/is);
     expect(text).toMatch(/coordinat.*receiver/is);
-    expect(text).toContain('update_webhook');
-    expect(text).toContain('enabled: false');
+    // Disabling it meanwhile would lose events that a retry would deliver.
+    expect(text).toContain('Leave the subscription enabled while you do this');
+    expect(text).toContain('enabled: false are lost');
     expect(text).not.toMatch(/second rotate is safe/i);
     expect(text).not.toContain('get_webhook');
   });

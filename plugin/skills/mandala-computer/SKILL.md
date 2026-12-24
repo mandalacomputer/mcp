@@ -348,10 +348,12 @@ or for one or two actions. The rules there:
   start versus one that has not painted yet. Match on `class`, not `title`.
 - `open_url` puts a page on the screen. `exec` runs as root with **no
   display** — a GUI program started without `desktop: true` cannot draw.
-- Anything slower than a few seconds wants `exec` with `background: true`,
-  then `exec_poll` or `wait_for_event` for `process.exited`. A foreground
-  command past about two minutes is abandoned by a proxy whatever `timeout_s`
-  says, and the work keeps running in the guest unread.
+- On a Linux computer anything slower than a few seconds wants `exec` with
+  `background: true`, then `exec_poll` or `wait_for_event` for
+  `process.exited`. Windows and macOS refuse background commands: set
+  `timeout_s` as high as the command needs, up to 600. A foreground command
+  returns nothing until it ends, so your MCP client may give up first, and the
+  work then keeps running in the guest unread.
 - Text into a field on Linux or Windows: `write_clipboard` then `press_key` with
   `keys: ["ctrl","v"]` — two names, not the string `"ctrl+v"`. Key names are X
   keysyms: `"Return"`, not `"Enter"`.
@@ -371,12 +373,14 @@ or for one or two actions. The rules there:
 A credential the guest needs goes in the account's secret store, not into a
 command line, a file you write, or a message. `create_secret` stores a value,
 and no tool shows it again. `set_computer_secrets` binds it to a computer as an
-environment variable or a file, and the computer gets it at its next start or
-restart. A command that needs a bound variable runs with `exec` and
-`desktop: true`. `replace_secret` rotates a value: a running computer gets a
-file binding at once, and new desktop shells get an env binding on images that
-support it. `delete_secret` stops a computer that is still bound to it from
-starting, so remove the binding first. Never repeat a value back to the user.
+environment variable or a file, and the computer gets it at its next start, or
+at a restart on Linux (a Mac with secrets bound refuses `restart_computer`: stop
+and start it). A command that needs a bound variable runs with `exec` and
+`desktop: true`. `replace_secret` rotates a value: a running Linux computer gets
+a file binding within seconds, and new desktop shells get an env binding on
+images that support it; a running Mac gets either only at its next start.
+`delete_secret` stops a computer that is still bound to it from starting, so
+remove the binding first. Never repeat a value back to the user.
 
 ## Calling an API without giving the computer the key
 
@@ -402,7 +406,8 @@ on trials.** Public means anyone with the link can open it; trials cannot reques
 public access. Pass `access: "private"` unless the user wants it open to everyone.
 Private URLs accept an account API key (workspace-scoped keys must match the
 computer's workspace), or browser sign-in through the dashboard's Open button.
-The app must listen on `0.0.0.0`, not `127.0.0.1`. A label is never
+The app must listen on `0.0.0.0`, not `127.0.0.1`. The URL answers 503 while the
+computer is stopped or suspended, and a visit never starts it. A label is never
 given to a second account: after `delete_public_url` it stays with this account,
 which may use it again unless the platform has blocked it, and a label another
 account has ever held reads as taken. Delete URLs you no longer need; a computer
@@ -448,9 +453,10 @@ application — stops being something you redo.
   rather than letting a 60-second default cancel a call while the platform goes
   on copying.
 - `delete_snapshot` waits too, and for the opposite thing: a deletion is
-  finished when the row **goes**, and one that stays is one that stalled. The
-  platform retries those itself, so a wait that runs out is something to watch
-  rather than repeat — and a 409 saying the snapshot is already being deleted
+  finished when the row **goes**. After a wait that runs out, a row reading
+  `deleting` is one the platform finishes itself, so watch it; one still in its
+  earlier state may have failed with nothing destroyed, so call
+  `delete_snapshot` again. A 409 saying the snapshot is already being deleted
   means the platform is doing it, not that you should delete something else.
 - Read `state` in `list_snapshots` before acting, on every row rather than on
   the newest: a capture still being taken reads `capturing` and restore, clone

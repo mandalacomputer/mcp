@@ -517,7 +517,7 @@ describe('kept template builds in the disk pool', () => {
     expect(data(result).usage.kept_build_gb).toBe(30);
     // remaining.configured_disk_gb is 140; the builds take 30 of it.
     expect(text(result).split('\n\n')[0]).toContain(
-      'Disk room for a create or disk resize: 110 GB',
+      'Disk room for a create or disk resize: at most 110 GB',
     );
   });
 
@@ -528,7 +528,9 @@ describe('kept template builds in the disk pool', () => {
     value.usage.kept_build_gb = 150;
     respond(value);
     const result = await (await open()).call('get_account');
-    expect(text(result).split('\n\n')[0]).toContain('Disk room for a create or disk resize: 0 GB');
+    expect(text(result).split('\n\n')[0]).toContain(
+      'Disk room for a create or disk resize: at most 0 GB',
+    );
   });
 
   it('says the room is unknown when build history is unread, whatever complete says', async () => {

@@ -76,7 +76,8 @@ describe('BYOK JSON chat request and response contract', () => {
     expect(tool?.annotations?.readOnlyHint).not.toBe(true);
     expect(tool?.description).toContain('last user');
     expect(tool?.description).toContain('resetTimeoutOnProgress');
-    expect(tool?.description).toContain('about 120 seconds');
+    expect(tool?.description).toContain('nothing is returned until the run ends');
+    expect(tool?.description).not.toMatch(/120 seconds|524/);
     expect(tool?.description).toContain('Use run_agent, which streams');
   });
   it('omits unspecified model and preserves completion, usage and underlying stop metadata', async () => {
@@ -489,7 +490,7 @@ describe('flat and nested chat failures', () => {
     expect(text(result)).toContain('a role that changed, an account suspended');
     expect(text(result)).not.toContain('permission_error');
   });
-  it('says a bodiless 524 is the edge cutting a request that does not stream', async () => {
+  it('says a bodiless 524 is a proxy giving up on a request that does not stream', async () => {
     const previous = globalThis.fetch;
     globalThis.fetch = async (...args) => {
       await previous(...args);
@@ -497,7 +498,7 @@ describe('flat and nested chat failures', () => {
     };
     const result = await connection.call('run_agent_chat', task);
     expect(result.isError).toBe(true);
-    expect(text(result)).toContain('about 120 seconds');
+    expect(text(result)).toContain('A proxy on the way gave up');
     expect(text(result)).toContain('use run_agent, which streams');
   });
   it.each([
@@ -511,7 +512,7 @@ describe('flat and nested chat failures', () => {
         }),
     },
   ])(
-    'says one thing about a $kind 524: the edge cut it and the run stopped',
+    'says one thing about a $kind 524: a proxy gave up and the run stopped',
     async ({ response }) => {
       const previous = globalThis.fetch;
       globalThis.fetch = async (...args) => {
@@ -521,7 +522,8 @@ describe('flat and nested chat failures', () => {
       const result = await connection.call('run_agent_chat', task);
       expect(result.isError).toBe(true);
       const said = text(result);
-      expect(said).toContain('about 120 seconds');
+      expect(said).toContain('A proxy on the way gave up');
+      expect(said).not.toContain('120 seconds');
       expect(said).toContain('the run was stopped');
       expect(said).toContain('use run_agent, which streams');
       expect(said).toContain('Do not call run_agent_chat again with the same task');
@@ -535,7 +537,7 @@ describe('flat and nested chat failures', () => {
       ]) {
         expect(said).not.toContain(contradiction);
       }
-      expect(said.split('about 120 seconds').length - 1).toBe(1);
+      expect(said.split('A proxy on the way gave up').length - 1).toBe(1);
       expect(said.split('the run was stopped').length - 1).toBe(1);
       expect(said).toContain('Chat refusal metadata');
     },
