@@ -573,6 +573,14 @@ function suspendLacksDisk(err: unknown): CallToolResult | undefined {
   return { ...result, content: [{ ...first, text: `${first.text}\n\n${note}` }, ...rest] };
 }
 
+/**
+ * The key on suspend_computer: the shared rule, and the one 5xx it is wrong
+ * for. See {@link suspendLacksDisk}.
+ */
+const suspendIdempotencyKeyArg = idempotencyKeyArg.describe(
+  `${idempotencyKeyArg.description} One exception: after a 507 with code insufficient_storage nothing was paused or saved and the key is spent, so send the call later with a new key, or none.`,
+);
+
 export const registerComputers: Registrar = (server, session, opts) => {
   server.registerTool(
     'list_templates',
@@ -988,7 +996,8 @@ export const registerComputers: Registrar = (server, session, opts) => {
           ...idArg,
           // A restart reads running before and after, so its spent-key route
           // is not "read get_computer" (see resendAfterSpentKey).
-          idempotency_key: action === 'restart' ? restartIdempotencyKeyArg : idempotencyKeyArg,
+          idempotency_key:
+            action === 'restart' ? restartIdempotencyKeyArg : suspendIdempotencyKeyArg,
         },
       },
       ({ computer_id, idempotency_key }, extra) =>

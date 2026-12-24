@@ -376,9 +376,11 @@ and no tool shows it again. `set_computer_secrets` binds it to a computer as an
 environment variable or a file, and the computer gets it at its next start, or
 at a restart on Linux (a Mac with secrets bound refuses `restart_computer`: stop
 and start it). A command that needs a bound variable runs with `exec` and
-`desktop: true`. `replace_secret` rotates a value: a running Linux computer gets
-a file binding within seconds, and new desktop shells get an env binding on
-images that support it; a running Mac gets either only at its next start.
+`desktop: true`. `replace_secret` rotates a value: a running Linux computer is
+sent it within seconds, best effort (a file binding, and an env binding for new
+desktop shells on images that support it), and `get_computer`'s
+`secrets_pending` says whether it is still missing; a restart always delivers
+it. A running Mac gets either only at its next start.
 `delete_secret` stops a computer that is still bound to it from starting, so
 remove the binding first. Never repeat a value back to the user.
 
@@ -436,9 +438,12 @@ application — stops being something you redo.
   name it after the step rather than letting the platform name it after the
   clock: the name is the only place the reason survives. A disk snapshot is the
   filesystem; a memory one also saves the running session, so a fork of it comes
-  up with the windows already open.
+  up with the windows already open. A macOS computer takes disk snapshots only,
+  and only while it is stopped.
 - `restore_snapshot` puts the *same* computer back and discards everything on
   that disk since, and it leaves the computer running, consuming running capacity.
+  On macOS it answers when the boot has started, not finished: check
+  `get_computer` and a short `exec` before relying on it.
   `clone_snapshot` and `clone_computer` make a *new* computer instead, consuming
   storage and, if started, running capacity. They can make identical desktops,
   but each one counts against the account's limits.
@@ -523,9 +528,11 @@ says what to do. The judgement it cannot make for you:
   `operation_id`: nothing may have been done (usually it was refused before
   being sent anywhere, which releases the key), so send the same call again with the SAME
   key — the platform carries it out, or answers `idempotency_outcome_unknown`,
-  and only then does the next case apply. After a `5xx` that names an
-  `operation_id`, or `idempotency_outcome_unknown`: the key is spent, and the
-  call may still be under way on its host. For a start, stop, suspend, delete, move or
+  and only then does the next case apply. The exception is `suspend_computer`
+  refused with `507` `insufficient_storage`: nothing was paused or saved and its
+  key is spent, so send it later with a new one, or none. After a `5xx` that
+  names an `operation_id`, or `idempotency_outcome_unknown`: the key is spent,
+  and the call may still be under way on its host. For a start, stop, suspend, delete, move or
   `update_computer`, read `get_computer` (and `get_operation` if the error
   named one; a `pending` operation alone is no reason to wait, since it stays
   pending for an hour), and if the step did not take effect, send it again
@@ -547,7 +554,8 @@ says what to do. The judgement it cannot make for you:
   snapshot answered 503 is read back first — the sentence says so — because
   repeating it blind can do it twice. The exception is a lifecycle tool's 503
   that names no `operation_id`: resend it with the same key, as above, which
-  cannot do it twice.
+  cannot do it twice. `delete_snapshot` is also safe to send again with the same
+  id.
 - **A start refused while the platform updates started nothing.** While the
   platform updates, `run_agent`, `start_agent_run` and `run_agent_chat` are
   refused before anything starts (a 503 with `reason: draining`), and the

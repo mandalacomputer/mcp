@@ -37,22 +37,24 @@ are wording changes, and they are behaviour changes in the way that matters.
   `capture_source_invalid`. They used to say the capture may have committed.
   Lost answers, timeouts and errors without one of those codes still do.
 - `publish_artifact`, `retain_execution_output`, `delete_artifact` and
-  `delete_result` refused before any request is sent say so and why, instead of
-  that they may have committed. An `expected_size` over `max_bytes` (8 MiB by
-  default) says to raise `max_bytes` or publish a smaller file.
+  `delete_result` refused before any request is sent, or unable to connect to
+  the platform, say so and why, instead of that they may have committed. An
+  `expected_size` over `max_bytes` (8 MiB by default) says to raise `max_bytes`
+  or publish a smaller file.
 - `429 result_capacity` is no longer described as always clearing by itself:
   if the call is refused again, the advice is to delete retained artifacts and
   results. `publish_artifact` and `retain_execution_output` also say that
   `expires_at` is the latest a version is kept.
 - `delete_snapshot` answered `503` says the same call is safe to send again,
-  instead of warning that a repeat can do it twice.
+  instead of warning that a repeat can do it twice. The plugin skill says so too.
 - `get_usage` no longer says a `degraded` total clears by retrying: history
   that was written off stays missing.
 - `get_computer_ssh` says a macOS computer cannot run SSH, instead of that its
   hypervisor refused the setting.
 - `suspend_computer` refused with `507` `insufficient_storage` on a macOS
   computer says that nothing was paused or saved and the computer is still
-  running, instead of that the outcome is unknown.
+  running, instead of that the outcome is unknown. Its `idempotency_key`, the
+  README and the plugin skill say that this refusal spends the key.
 - `exec`, `run_agent_chat`, the `524` advice, the README and the plugin skill no
   longer say the hosted platform cuts a request at about two minutes. `timeout_s`
   works up to 600; what may give up first is the MCP client or a proxy on the
@@ -66,7 +68,7 @@ are wording changes, and they are behaviour changes in the way that matters.
   suspended computer discards its session; `clone_computer` refuses a suspended
   source; `restore_snapshot` answers when the boot has started, not finished,
   and is refused while secrets are bound; and the input tools refuse a resized
-  or JPEG `screenshot`.
+  or JPEG `screenshot`. The plugin skill says how snapshots differ too.
 - `read_clipboard`, `write_clipboard` and `get_desktop_url` say that installing
   the missing clipboard package in the guest fixes their `400`, instead of that
   nothing can.
@@ -84,7 +86,9 @@ are wording changes, and they are behaviour changes in the way that matters.
   events while a subscription is disabled are lost rather than held, that a
   subscription is paused while the person it answers for is suspended, and that
   trials have none. An unreadable `rotate_webhook_secret` answer no longer
-  recommends disabling the subscription first.
+  recommends disabling the subscription first. A subscription whose newest attempt
+  was accepted reads `last delivery accepted` instead of `healthy`, and an empty
+  delivery listing names a disabled or paused subscription among the causes.
 - `get_usage` says macOS computers are in none of its figures, and `get_credits`
   that its hourly cost leaves them out while the runway allows for their daily
   charge.
@@ -94,7 +98,10 @@ are wording changes, and they are behaviour changes in the way that matters.
   computer whose egress proxy signs in with the secret loses its outbound
   network. `delete_secret`, the README and the plugin skill no longer send a Mac
   with secrets bound to `restart_computer`, and the skill no longer says a
-  running Mac gets a replaced value at once.
+  running Mac gets a replaced value at once, and says that sending one to a
+  running Linux computer is best effort. `delete_secret` and the README say to
+  save the work in a resumed session before the delete, since the restart that
+  follows ends that session.
 - `create_credential_gateway_binding` says that an origin that does not resolve
   makes every call answer `403`, and gives the call limits. `create_public_url`
   says the URL answers `503` unless the computer is running, and gives the time

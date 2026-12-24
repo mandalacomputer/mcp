@@ -235,7 +235,21 @@ describe('the webhooks CRUD', () => {
     const text = textOf(res);
     expect(text).toContain('failing since its last success');
     expect(text).toContain('HTTP 503');
-    expect(text).not.toContain('healthy');
+    expect(text).not.toContain('last delivery accepted');
+  });
+
+  it('claims no more than an accepted last delivery', async () => {
+    // A subscription paused with the person it answers for reads just like this.
+    for (const last_failure_at of [null, '2026-09-01T12:00:00Z']) {
+      const res = await over(
+        { ...WEBHOOK, enabled: true, last_success_at: '2026-09-01T12:00:05Z', last_failure_at },
+        200,
+        'get_webhook',
+        { webhook_id: WEBHOOK.id },
+      );
+      expect(textOf(res)).toContain(': last delivery accepted.');
+      expect(textOf(res)).not.toContain('healthy');
+    }
   });
 
   it('answers a 404 on delete as a success that does not say deleted', async () => {

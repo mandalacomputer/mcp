@@ -224,14 +224,16 @@ function health(w: Webhook): string {
   }
   const success = instant(w.last_success_at);
   const failure = instant(w.last_failure_at);
-  if (success !== undefined && failure === undefined) return 'healthy';
+  // What the timestamps show and no more: a subscription that is paused because
+  // the person it answers for is suspended reads the same as an active one.
+  if (success !== undefined && failure === undefined) return 'last delivery accepted';
   if (failure !== undefined && success === undefined) {
     return `no delivery has ever been accepted (newest attempt: ${attempt(w.last_status)})`;
   }
   if (failure !== undefined && success !== undefined && failure > success) {
     return `failing since its last success (newest attempt: ${attempt(w.last_status)})`;
   }
-  if (success !== undefined) return 'healthy';
+  if (success !== undefined) return 'last delivery accepted';
   return 'nothing delivered yet';
 }
 
@@ -239,7 +241,7 @@ function health(w: Webhook): string {
  * A timestamp as a number, or undefined for anything that is not one. Parsed
  * rather than compared as strings: two RFC 3339 spellings of nearby instants —
  * one with fractional seconds and one without — do not sort by the clock, and
- * a "healthy" read off that would be wrong about the newest attempt.
+ * a "last delivery accepted" read off that would be wrong about the newest attempt.
  */
 function instant(v: string | null | undefined): number | undefined {
   if (typeof v !== 'string' || !v) return undefined;
@@ -282,7 +284,7 @@ function deliveriesLine(id: string, list: Delivery[], state?: string, before?: s
   if (!list.length) {
     if (state || before)
       return `No deliveries${state ? ` in state ${state}` : ''}${before ? ` queued before ${before}` : ''} for ${id}.`;
-    return `No deliveries recorded for ${id}. Either nothing it subscribes to has happened, it was created too recently, or the computers it covers never send those events (macOS computers send none; Windows computers send no window.*, clipboard.changed, computer.ready or process.exited) — test_webhook queues one you can watch for here.`;
+    return `No deliveries recorded for ${id}. Either nothing it subscribes to has happened, it was created too recently, it is disabled, the person it answers for is suspended, or the computers it covers never send those events (macOS computers send none; Windows computers send no window.*, clipboard.changed, computer.ready or process.exited). If it is enabled, test_webhook queues one you can watch for here.`;
   }
   const counts = new Map<string, number>();
   for (const d of list)
