@@ -373,12 +373,14 @@ or for one or two actions. The rules there:
 A credential the guest needs goes in the account's secret store, not into a
 command line, a file you write, or a message. `create_secret` stores a value,
 and no tool shows it again. `set_computer_secrets` binds it to a computer as an
-environment variable or a file, and the computer gets it at its next start or
-restart. A command that needs a bound variable runs with `exec` and
-`desktop: true`. `replace_secret` rotates a value: a running computer gets a
-file binding at once, and new desktop shells get an env binding on images that
-support it. `delete_secret` stops a computer that is still bound to it from
-starting, so remove the binding first. Never repeat a value back to the user.
+environment variable or a file, and the computer gets it at its next start, or
+at a restart on Linux (a Mac with secrets bound refuses `restart_computer`: stop
+and start it). A command that needs a bound variable runs with `exec` and
+`desktop: true`. `replace_secret` rotates a value: a running Linux computer gets
+a file binding within seconds, and new desktop shells get an env binding on
+images that support it; a running Mac gets either only at its next start.
+`delete_secret` stops a computer that is still bound to it from starting, so
+remove the binding first. Never repeat a value back to the user.
 
 ## Calling an API without giving the computer the key
 

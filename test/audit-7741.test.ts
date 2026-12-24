@@ -68,6 +68,7 @@ describe('what each tool says', () => {
     ['restore_snapshot', undefined, 'the boot has started, not finished'],
     ['restore_snapshot', undefined, 'cannot be restored in place (409): use clone_snapshot'],
     ['create_snapshot', undefined, 'refused with 409 code not_stopped'],
+    ['create_snapshot', undefined, 'Stopping a suspended one discards its session'],
     ['create_snapshot', 'memory', 'Refused on a macOS computer (422)'],
     ['snapshot_schedule', undefined, 'An old one is not always a missed backup'],
     ['create_webhook', 'events', 'macOS computers send no webhook events of any type'],
@@ -80,6 +81,7 @@ describe('what each tool says', () => {
     ['get_usage', undefined, 'macOS computers are never in these figures'],
     ['get_credits', undefined, "any Mac's daily charge allowed for"],
     ['delete_secret', undefined, 'loses its outbound network'],
+    ['delete_secret', undefined, 'then restart it (on macOS, stop and start it)'],
     ['create_credential_gateway_binding', 'origin', 'makes every call answer 403'],
     ['create_public_url', undefined, 'a visit never starts or resumes the computer'],
     ['get_operation', undefined, 'a macOS create until its boot ends'],
@@ -102,6 +104,16 @@ describe('what each tool says', () => {
       'A macOS computer with secrets bound cannot be restored in place (409).',
     );
     expect(said).not.toContain('clone_snapshot');
+  });
+
+  it('sends no Mac with secrets bound to a restart in the README or the skill', () => {
+    const [readme, skill] = ['../README.md', '../plugin/skills/mandala-computer/SKILL.md'].map(
+      (f) => readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\s+/g, ' '),
+    );
+    expect(readme).toContain('then restart it (on macOS, stop and start it)');
+    expect(skill).toContain('a Mac with secrets bound refuses `restart_computer`');
+    expect(skill).toContain('a running Mac gets either only at its next start');
+    expect(skill).not.toContain('a running computer gets a file binding at once');
   });
 
   it('claims no two-minute limit on the hosted platform anywhere', async () => {
@@ -143,6 +155,7 @@ describe('what the answers say', () => {
     const err = errorForStatus(409, body.error, body);
     expect(unclassifiedConflict(err)).toBe(false);
     expect(codeAdvice(err)).toContain('send the same call again in a moment');
+    expect(codeAdvice(err)).toContain('Stopping a suspended one discards its session');
     const said = textOf(await over(body, 409, 'create_snapshot', {}));
     expect(said).toContain('taken only while it is stopped');
     expect(said).not.toContain('do not send it again unchanged');

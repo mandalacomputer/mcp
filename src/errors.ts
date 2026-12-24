@@ -381,7 +381,7 @@ export function codeAdvice(err: APIError): string | undefined {
     case 'PUBLIC_URL_LIMIT':
       return 'this computer already has as many public URLs as its plan allows, and this does not clear by waiting. Delete one it no longer needs (list_public_urls), point an existing one at this port with update_public_url, or say the plan is the limit';
     case 'not_stopped':
-      return 'a snapshot of a macOS computer is taken only while it is stopped: stop it first, or, if the message says an operation has not settled, send the same call again in a moment';
+      return 'a snapshot of a macOS computer is taken only while it is stopped with no saved session: stop it first. Stopping a suspended one discards its session, so resume it (start_computer) and save the work before you stop it. If the message says an operation has not settled, just send the same call again in a moment';
     case 'PUBLIC_URLS_BLOCKED':
       return 'the platform has turned public URLs off for this computer or this account. It is not a role, a credential or anything wrong with the computer, and neither retrying nor waiting changes it: say so to the user, who can contact support if they think it is a mistake';
     case 'PUBLIC_URLS_DISABLED':

@@ -411,9 +411,9 @@ deleted secret is lost whatever the computer is bound to by then: a suspended
 computer's saved session, or a memory snapshot, saved while it was bound cannot
 be resumed or restored, and rebinding first does not help. To rotate without
 losing one, resume the computer before the delete, bind it to the new secret,
-then restart it. A computer whose `egress_proxy` signs in with a deleted secret
-has every new connection refused until its proxy names a secret that exists. A
-bound computer runs, and its guest answers, a few seconds before its secrets
+then restart it (on macOS, stop and start it). A computer whose `egress_proxy`
+signs in with a deleted secret has every new connection refused until its proxy
+names a secret that exists. A bound computer runs, and its guest answers, a few seconds before its secrets
 land, so `wait_for_computer(until="guest")` on one also waits until they have;
 `get_computer` shows the gap as "its secrets are still on their way in".
 

@@ -62,7 +62,8 @@ are wording changes, and they are behaviour changes in the way that matters.
   `restart_computer` is refused while secrets are bound (stop and start it
   instead); `create_computer` has a fixed screen size and one disk size;
   `create_snapshot` takes a disk snapshot of a stopped computer only, and its
-  `409 not_stopped` has advice of its own; `clone_computer` refuses a suspended
+  `409 not_stopped` has advice of its own, both warning that stopping a
+  suspended computer discards its session; `clone_computer` refuses a suspended
   source; `restore_snapshot` answers when the boot has started, not finished,
   and is refused while secrets are bound; and the input tools refuse a resized
   or JPEG `screenshot`.
@@ -91,7 +92,9 @@ are wording changes, and they are behaviour changes in the way that matters.
   says what else the platform counts.
 - Secret bindings list the reserved `env` names, and `delete_secret` warns that a
   computer whose egress proxy signs in with the secret loses its outbound
-  network.
+  network. `delete_secret`, the README and the plugin skill no longer send a Mac
+  with secrets bound to `restart_computer`, and the skill no longer says a
+  running Mac gets a replaced value at once.
 - `create_credential_gateway_binding` says that an origin that does not resolve
   makes every call answer `403`, and gives the call limits. `create_public_url`
   says the URL answers `503` unless the computer is running, and gives the time
