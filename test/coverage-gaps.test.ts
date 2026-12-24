@@ -370,7 +370,7 @@ describe('retained listings', () => {
     }
   });
 
-  it('a capture refused for capacity says nothing was captured and to send it again after the wait', async () => {
+  it('a capture refused for capacity says nothing was stored, to send it again after the wait, and what to delete if it is refused again', async () => {
     const refusal = () =>
       Response.json(
         { error: 'result capacity exhausted', code: 'result_capacity' },
@@ -402,9 +402,13 @@ describe('retained listings', () => {
       expect(res.isError, tool).toBe(true);
       const text = textOf(res);
       expect(text, tool).toContain('HTTP 429');
-      expect(text, tool).toContain('refused before anything was reserved');
+      expect(text, tool).toContain('Nothing was stored or read');
       expect(text, tool).toContain(
-        'send the same call again after 60 seconds, the Retry-After the platform named',
+        'refused again, call list_artifacts and list_results and delete what is no longer needed',
+      );
+      expect(text, tool).not.toContain('clears by itself');
+      expect(text, tool).toContain(
+        'Send the same call again after 60 seconds, the Retry-After the platform named',
       );
       expect(text, tool).not.toContain('may have committed');
       expect(text, tool).not.toContain('Do not repeat');
@@ -421,7 +425,7 @@ describe('retained listings', () => {
   it('publish_artifact and retain_execution_output describe the capacity refusal', async () => {
     for (const tool of ['publish_artifact', 'retain_execution_output'])
       expect(await description(tool), tool).toMatch(
-        /429 result_capacity.*clears by itself.*send the same call again after its Retry-After/,
+        /429 result_capacity, with nothing stored: send the same call again after its Retry-After.*refused again delete retained objects.*expires_at is the latest it is kept/,
       );
   });
 });

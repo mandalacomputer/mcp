@@ -221,6 +221,23 @@ describe('a deletion the platform only accepted', () => {
     expect(textOf(res)).toContain('Calling this again is safe');
   }, 15_000);
 
+  it('says a 503 is safe to repeat, and that nothing was deleted when the platform says so', async () => {
+    const error =
+      'That snapshot may have a second copy on a host that did not answer, so it was not deleted. ' +
+      'Nothing was changed; try again shortly.';
+    const { res, seen } = await del([() => listing([ROW])], {}, () =>
+      Response.json({ error }, { status: 503, headers: { 'X-Request-Id': 'req-503' } }),
+    );
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toContain(error);
+    expect(textOf(res)).toContain('no deletion started: call delete_snapshot again shortly');
+    expect(textOf(res)).toContain('safe either way');
+    expect(textOf(res)).toContain('req-503');
+    expect(textOf(res)).not.toContain('can do it twice');
+    expect(textOf(res)).not.toContain('MAY OR MAY NOT');
+    expect(seen).toEqual(['DELETE /api/v1/snapshots/snap-7']);
+  });
+
   it('still reads a 404 as nothing to delete rather than as a deletion', async () => {
     const { res } = await del(
       [() => listing([])],

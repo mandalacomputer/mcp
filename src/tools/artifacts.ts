@@ -8,6 +8,7 @@ import {
 import { refused, said } from '../format.js';
 import * as P from '../paths.js';
 import {
+  beforeSending,
   PRESENTATION_DEFAULT,
   PRESENTATION_MAX,
   RETAINED_LISTING_MAX,
@@ -20,6 +21,7 @@ import {
 } from '../results.js';
 import {
   captureAnnotations,
+  changeTarget,
   computerSchema,
   deleteAnnotations,
   listingOffsetSchema,
@@ -40,7 +42,7 @@ export const registerArtifacts: Registrar = (server, session) => {
     {
       title: 'Publish a nominated immutable file version',
       description:
-        'Explicitly capture a caller-nominated absolute Linux, Windows drive or UNC file path with expected_size and lowercase expected_sha256 already supplied. One guest file read, no preflight stat/list/hash/exec. Optional execution_id is verified caller-selected association, not proof of authorship. Default 8 MiB/max 64 MiB capture cap; default 86400s/max 604800s retention. New version per call; a lost response leaves publication unconfirmed, and list_artifacts shows what the computer holds. A full computer or account retained quota (shared with retained output) is refused with 409 result_quota_exhausted and nothing published: it clears only as objects expire or are deleted, so call list_artifacts and list_results and delete what is no longer needed rather than retry. A full platform store or too many captures in progress is refused with 429 result_capacity, also before anything is published: it clears by itself, so send the same call again after its Retry-After (60 seconds).',
+        'Explicitly capture a caller-nominated absolute Linux, Windows drive or UNC file path with expected_size and lowercase expected_sha256 already supplied. One guest file read, no preflight stat/list/hash/exec. Optional execution_id is verified caller-selected association, not proof of authorship. Default 8 MiB/max 64 MiB capture cap; default 86400s/max 604800s retention. New version per call; a lost response leaves publication unconfirmed, and list_artifacts shows what the computer holds. A full computer or account retained quota (shared with retained output) is refused with 409 result_quota_exhausted and nothing published: it clears only as objects expire or are deleted, so call list_artifacts and list_results and delete what is no longer needed rather than retry. A full platform store or too many captures in progress is refused with 429 result_capacity, with nothing stored: send the same call again after its Retry-After (60 seconds), and if it is refused again delete retained objects this account no longer needs. expires_at is the latest it is kept: a full store can remove the oldest objects of an account over its share sooner.',
       inputSchema: {
         computer_id: computerSchema,
         path: z.string().min(1),
@@ -69,11 +71,12 @@ export const registerArtifacts: Registrar = (server, session) => {
       annotations: captureAnnotations,
     },
     ({ computer_id, ...args }, extra) =>
-      retainedCall(extra.signal, true, async (signal) => {
-        const id = session.resolve(computer_id);
-        requireValue(scopeId(id));
-        const body = artifactOptions(
-          Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)),
+      retainedCall(extra.signal, 'capture', async (signal) => {
+        const id = changeTarget(session, computer_id);
+        const body = beforeSending(() =>
+          artifactOptions(
+            Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)),
+          ),
         );
         const data = await session.api
           .with(signal)
@@ -187,8 +190,7 @@ export const registerArtifacts: Registrar = (server, session) => {
     },
     ({ computer_id, artifact_id }, extra) =>
       retainedCall(extra.signal, true, async (signal) => {
-        const id = session.resolve(computer_id);
-        requireValue(scopeId(id));
+        const id = changeTarget(session, computer_id);
         await session.api.with(signal).boundedBytes('DELETE', P.artifact(id, artifact_id), 0, 204);
         return said('Retained artifact deleted.', { artifact_id, deleted: true });
       }),

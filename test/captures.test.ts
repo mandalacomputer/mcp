@@ -176,6 +176,19 @@ describe('a capture the platform only accepted', () => {
     expect(textOf(res)).not.toContain('STILL RUNNING');
   });
 
+  it('calls the computer untouched only after a failed DISK capture', async () => {
+    const gone = [() => listing([SOMEONE_ELSES])];
+    const disk = textOf((await capture(gone, { memory: false })).res);
+    expect(disk).toContain('untouched and can be snapshotted again');
+    expect(disk).not.toContain('PAUSED');
+    // A memory capture pauses the guest, and a failed one can leave it so.
+    const memory = textOf((await capture(gone, { memory: true })).res);
+    expect(memory).toContain('FAILED');
+    expect(memory).toContain('can leave the computer PAUSED while it still reads running');
+    expect(memory).toContain('stopping it discards the session');
+    expect(memory).not.toContain('untouched');
+  });
+
   it('does not read a short listing as a capture that failed', async () => {
     // A row missing because a hypervisor did not answer is not a row that
     // failed. Announcing someone's backup as lost while it is still being taken

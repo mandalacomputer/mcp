@@ -3806,6 +3806,9 @@ describe('the tools our own prose tells a model to call', () => {
     'result_capacity',
     'paused_reason',
     'thread_deleted',
+    // OPL-7737: the code a macOS suspend is refused with when its host lacks
+    // the disk space to save the session. Not a tool.
+    'insufficient_storage',
   ]);
 
   it('names only tools that exist', async () => {

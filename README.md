@@ -679,7 +679,10 @@ because `stop_computer` discards a saved session. For embedders,
 `suspendNotStarted` reads the field. Of a suspend's 409s, only reason
 `contention` clears by waiting: `unsupported` needs a stop and a start, and
 one with no reason is unclassified. A 503 can also be the host lacking disk
-space to save the memory.
+space to save the memory. On a macOS computer that is a 507 with code
+`insufficient_storage`: nothing was paused or saved and it is still running, so
+try later with a new `idempotency_key` (or none), or stop it if ending its
+session is acceptable.
 
 Keys last 24 hours.
 
@@ -1072,11 +1075,13 @@ account. Only automatic snapshots are ever aged out, so taking one with
 **A usage total that is short does not look short.** `get_usage` answers what
 the account has used — read it before and after a batch to monitor resources.
 It reports usage, not a monetary cost. Every figure in it is
-a sum across the hypervisors the account's computers are on, so a host that could
-not be reached does not leave a gap: it leaves a total that is quietly too small.
+a sum across the hypervisors the account's computers are on, so history that is
+missing does not leave a gap: it leaves a total that is quietly too small.
 The answer says so in its FIRST line when that has happened, ahead of the
 numbers, because a caveat under a figure is a caveat that has already been acted
-on. Two kinds, and only one of them clears by retrying.
+on. There are two kinds, and neither is certain to clear by retrying: history
+that was written off stays missing, and a host without the meter needs an
+upgrade.
 
 One window at a time, at most 62 days of it, reaching back 399 — every
 hypervisor replays its ledger a day at a time to answer, so an older period is
@@ -1219,7 +1224,9 @@ kinds share those quotas, and usage also counts captures in progress and deleted
 objects not yet cleaned up. A full quota refuses a capture with `409`
 `result_quota_exhausted` and nothing captured; it clears only as objects expire
 or are deleted, so list and delete rather than retry. The listings are also how
-to find a version whose capture answer was lost.
+to find a version whose capture answer was lost. `expires_at` is the latest a
+version is kept: a full platform store can remove the oldest objects of an
+account over its share sooner.
 
 All ten retained tools resolve the computer selection once. Reads are passive
 but require current authorization and scope availability; retained bytes can be
@@ -1261,7 +1268,9 @@ and Ctrl-V pastes — on Linux computers whose desktop image includes its
 desktop's clipboard tool: `xclip` on X11, or `wl-clipboard` (`wl-paste`/`wl-copy`)
 on a Wayland image such as Omarchy. An image without that tool gets a permanent
 400 from both tools that names it; changing the computer's runtime state or
-retrying cannot fix that image dependency.
+retrying cannot fix that image dependency. A macOS computer refuses both tools
+(reason `unsupported_on_macos`); enter text there with `type_text` or work
+through `exec`.
 Pair `write_clipboard` with `press_key` and `keys: ["ctrl","v"]` — two key
 names, not the string `"ctrl+v"` — to get the text into whatever has focus. Do not reach for `xclip` through `exec` instead:
 `exec` runs a login shell, so the guest user's profile prints onto the same

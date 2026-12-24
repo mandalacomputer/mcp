@@ -14,6 +14,7 @@ import {
   type Computer,
   describe,
   errorLine,
+  failed,
   guarded,
   incompleteWarning,
   json,
@@ -412,10 +413,10 @@ type Usage = {
  * a usage report must never present as fact. Saying it first is the difference
  * between a caveat that is present and a caveat that is read.
  *
- * The two are kept apart because only one of them clears: `degraded` is a host
- * that could not be reached and comes right when it comes back, `unmetered` is a
- * host running a daemon older than the meter, and telling a caller to wait for
- * that one is advice that never comes true.
+ * The two are kept apart because their causes differ, and neither is certain to
+ * clear: `degraded` is history that could not be read, which a later read may
+ * recover, or that was written off, which stays missing; `unmetered` is a host
+ * running a daemon older than the meter, which waiting never fixes.
  *
  * Keep cores, memory, disk and snapshots visible in the sentence rather than
  * only in the JSON. These are resource-use measurements, not invoice charges.
@@ -436,14 +437,15 @@ const usageLine = (u: Usage): string => {
     `${t.run_hours ?? 0} running hours, ${t.disk_gb_months ?? 0} GB-months of disk ` +
     `and ${t.snapshot_gb_months ?? 0} GB-months of snapshots over ${window}.`;
   const short = [
-    u.degraded && 'a hypervisor could not be reached (retry — this one clears)',
+    u.degraded &&
+      'some usage history could not be read or was written off (one retry may recover it; if this still says so, take the totals as short and do not keep retrying)',
     u.unmetered &&
       'a hypervisor is running a daemon older than the meter (waiting will not fix it)',
   ].filter(Boolean);
   if (!short.length) return head;
   return (
     `THESE TOTALS MAY BE TOO LOW: ${short.join(', and ')}. Every figure is a sum across the fleet, so ` +
-    `a host that did not answer leaves a short total rather than a missing row — do not treat ` +
+    `history that is missing leaves a short total rather than a missing row — do not treat ` +
     `this as complete usage while it says so.\n\n${head}`
   );
 };
@@ -494,6 +496,15 @@ const finishedMove = (id: string, m: Move) => {
 };
 
 /**
+ * Whether nothing is bringing a stopped or suspended computer up.
+ *
+ * A Mac reads `building` while it boots and never reports the reservation
+ * {@link nothingAdmitted} reads, so its `stopped` or `suspended` already says
+ * so: nothing is starting it, or its boot failed.
+ */
+const idle = (c: Computer): boolean => c.os === 'macos' || nothingAdmitted(c);
+
+/**
  * What follows an acknowledged power action, where anything does. A start is
  * the one whose "ok" is furthest from "usable": the VM is booting or resuming
  * and the desktop inside it answers later, which is the gap the second line of
@@ -510,7 +521,7 @@ const POWER_DESCRIPTIONS: Record<string, string> = {
     "Boot a computer, or resume a suspended one — a resume restores the saved session, same processes and windows, in about a second. A resumed guest's clock is set to the current time within a few seconds, best effort through its guest agent (one whose agent does not answer keeps the old time until NTP corrects it), and the desktop panel's clock can show the old time for up to a minute after that.",
   stop: 'Shut a computer down: the guest is asked, and given up to 45 seconds to do it; a guest still up after that is forced off by the platform, so a stop that has asked the guest ends stopped and can take about 83 seconds to answer. If another operation (a screenshot or a capture, for example) is still holding the computer about 10 seconds after the stop began, the guest is never asked and the stop is refused with 409 reason contention: nothing was stopped and the computer is still running, so send it again shortly, or use `force` to power it off. Configure the MCP caller to allow at least 95 seconds; caller cancellation is still honored. On a suspended computer this discards the saved session, and the next start is a fresh boot. The disk is kept. `force` skips the asking and the 45-second wait and pulls the power at once, and is not refused that way.',
   suspend:
-    "Write the guest's RAM to disk and give the host its memory back. A pause, not a stop: start_computer resumes the same session. A computer that holds secrets suspends only on a host that seals saved sessions (its memory is encrypted on the way to disk); elsewhere, and while its secrets are still being delivered, it is refused with 409. Only a 409 with reason contention clears by waiting; reason unsupported clears only with a stop and a start (or support repairing the host), and a 409 with no reason is unclassified — the guest did not say whether its secrets reached the boot it is running — so do not loop on either. After a change to its secret bindings that dropped a secret or moved one to another revision while it ran, it cannot be suspended until it restarts, since its memory may still hold the old value. A 503 can also mean the host lacks the disk space to save this computer's memory right now. A refusal (400, 409 or 503) that says suspend_outcome: not_started means this attempt was refused before it began pausing or saving, so the same call can be sent again with the same idempotency_key; it says nothing about the computer's current state, which may be stopped or still paused from an earlier attempt (for example held for disk-space recovery, where stop_computer discards the paused session), so read get_computer for it. A refusal WITHOUT it may already have saved the session: call get_computer before any other lifecycle action, because stop_computer discards a saved session.",
+    "Write the guest's RAM to disk and give the host its memory back. A pause, not a stop: start_computer resumes the same session. A computer that holds secrets suspends only on a host that seals saved sessions (its memory is encrypted on the way to disk); elsewhere, and while its secrets are still being delivered, it is refused with 409. Only a 409 with reason contention clears by waiting; reason unsupported clears only with a stop and a start (or support repairing the host), and a 409 with no reason is unclassified — the guest did not say whether its secrets reached the boot it is running — so do not loop on either. After a change to its secret bindings that dropped a secret or moved one to another revision while it ran, it cannot be suspended until it restarts, since its memory may still hold the old value. A 503 can also mean the host lacks the disk space to save this computer's memory right now. On a macOS computer that is a 507 with code insufficient_storage: nothing was paused or saved and it is still running, so try later with a new idempotency_key (or none), or stop it if ending its session is acceptable. A refusal (400, 409 or 503) that says suspend_outcome: not_started means this attempt was refused before it began pausing or saving, so the same call can be sent again with the same idempotency_key; it says nothing about the computer's current state, which may be stopped or still paused from an earlier attempt (for example held for disk-space recovery, where stop_computer discards the paused session), so read get_computer for it. A refusal WITHOUT it may already have saved the session: call get_computer before any other lifecycle action, because stop_computer discards a saved session.",
   restart:
     'Reset the computer, like the reset button — not a fresh boot, so a change that needs a new machine shape (a resize) needs a stop and a start instead. A suspended computer is refused with 409: start it to resume, or stop it to discard the session. A stopped computer with no secrets bound is started instead; one with secrets bound is refused with 409 while stopped (start it, which delivers them) or while its secrets are being delivered, and otherwise gets its secrets again as it comes back up, a few seconds after it reads running: wait_for_computer with until="guest" waits for them where the platform reports that redelivery, and where it does not, a command run in those seconds can see them unset. A restart issues new desktop credentials and closes open desktop connections, so a get_desktop_url link from before it stops working.',
 };
@@ -538,6 +549,23 @@ function withSuspendOutcome(result: CallToolResult, err: unknown): CallToolResul
   const note = suspendNotStarted(err)
     ? "suspend_outcome: not_started — this suspend attempt was refused before it began pausing or saving, so the same call can be sent again with the same idempotency_key. It says nothing about the computer's current state: it may be stopped, or still paused from an earlier suspend attempt (for example held for disk-space recovery, where stop_computer discards the paused session). Call get_computer for its state before any other lifecycle action."
     : 'This refusal does not say suspend_outcome: not_started, so this suspend may already have saved the session: call get_computer before any other lifecycle action, because stop_computer discards a saved session.';
+  return { ...result, content: [{ ...first, text: `${first.text}\n\n${note}` }, ...rest] };
+}
+
+/**
+ * A Mac without the disk space to save the session, or `undefined` for any
+ * other failure. Its own answer rather than {@link keyedFailure}'s: that one
+ * calls a 5xx an unknown outcome, and this is a refusal made before anything
+ * was paused, whose key is spent.
+ */
+function suspendLacksDisk(err: unknown): CallToolResult | undefined {
+  if (!(err instanceof APIError) || err.status !== 507 || err.code !== 'insufficient_storage')
+    return undefined;
+  const result = failed(err);
+  const [first, ...rest] = result.content;
+  if (first?.type !== 'text') return result;
+  const note =
+    'Nothing was paused or saved and the computer is still running: its Mac lacks the disk space to save the session right now. Try later with a new idempotency_key (or none), or stop_computer if ending the session is acceptable.';
   return { ...result, content: [{ ...first, text: `${first.text}\n\n${note}` }, ...rest] };
 }
 
@@ -832,13 +860,18 @@ export const registerComputers: Registrar = (server, session, opts) => {
             // fork resumes itself at the end of one — so both wait, and only
             // the reason differs.
             if (status === 'building') {
+              // A Mac reads `building` while it boots, not only while a disk
+              // is copied, and nothing on the record tells the two apart.
+              if (c.os === 'macos') {
+                return `\n\nIt is starting, which can take about five minutes. wait_for_computer with timeout_s 300; no second start is needed. (A clone whose disk is still being copied lands stopped instead, and start_computer boots it then.)`;
+              }
               return c.running_ram_mb
                 ? `\n\nIt is still building, and its RAM is already reserved — it will come up on its own when the copy finishes. wait_for_computer.`
                 : `\n\nIt is still building — wait_for_computer, then start_computer once the copy has finished.`;
             }
             // Stopped or suspended: the one place a start is the right advice,
             // and only when the platform says it is holding nothing.
-            if (nothingAdmitted(c)) {
+            if (idle(c)) {
               return `\n\nIt is ${status} — start_computer before driving it.`;
             }
             if (c.running_ram_mb !== undefined) {
@@ -884,6 +917,8 @@ export const registerComputers: Registrar = (server, session, opts) => {
           headers: idempotencyHeaders(key),
         });
       } catch (err) {
+        const lacksDisk = action === 'suspend' ? suspendLacksDisk(err) : undefined;
+        if (lacksDisk) return lacksDisk;
         const result = keyedFailure(err, `${action}_computer`, action, key);
         return action === 'suspend' ? withSuspendOutcome(result, err) : result;
       }
@@ -1448,7 +1483,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
     {
       title: 'Read what this account has used',
       description:
-        'What this account has used: running hours weighted by cores and memory, the storage it holds, and the per-computer breakdown behind the totals. Read it before and after a batch to monitor resource use. These measurements do not add a runtime charge to a monthly subscription, and AI-credit usage is separate; on pay as you go compute and disk are priced from them, get_credits is the record of what was charged, and the two need not match. Defaults to the current billing period (on pay as you go, the calendar month). READ THE FIRST LINE OF THE ANSWER: a hypervisor that could not be reached makes every total too LOW rather than absent, and that line is the only thing that says so.',
+        'What this account has used: running hours weighted by cores and memory, the storage it holds, and the per-computer breakdown behind the totals. Read it before and after a batch to monitor resource use. These measurements do not add a runtime charge to a monthly subscription, and AI-credit usage is separate; on pay as you go compute and disk are priced from them, get_credits is the record of what was charged, and the two need not match. Defaults to the current billing period (on pay as you go, the calendar month). READ THE FIRST LINE OF THE ANSWER: usage history that is missing makes the totals too LOW rather than absent, and that line is the only thing that says so.',
       inputSchema: {
         from: z
           .string()
@@ -1500,7 +1535,15 @@ export const registerComputers: Registrar = (server, session, opts) => {
           .describe(
             '"running" is the hypervisor reporting the VM up. "guest" is the software inside it answering, which is what exec and a painted desktop actually need — its desktop session logged in on Linux, and, on a computer with secrets bound, its secrets delivered, on one with a browser proxy, its browsers holding it, and on one with an egress proxy that names credentials, its host holding them. So "guest" here waits for more than waitForGuest in the SDKs, which returns once the guest agent answers.',
           ),
-        timeout_s: z.number().int().min(5).max(900).default(180),
+        timeout_s: z
+          .number()
+          .int()
+          .min(5)
+          .max(900)
+          .default(180)
+          .describe(
+            'How long to wait, in seconds, before handing back. Allow 300 for a macOS computer that is booting: it can take about five minutes. Giving up changes nothing.',
+          ),
       },
       // No readOnlyHint — this is not a pure read, so the hint would overclaim —
       // but destructiveHint set, because the spec defaults it to TRUE once
@@ -1663,19 +1706,24 @@ export const registerComputers: Registrar = (server, session, opts) => {
             // nothingAdmitted is the platform's own word for idle, and it is
             // absent-aware: a host that did not answer has not said nothing is
             // coming, so the wait goes on rather than refusing (OPL-4631).
-            if (last === 'suspended' && nothingAdmitted(c)) {
+            // A Mac reports no reservation and needs none: see `idle`.
+            if (last === 'suspended' && idle(c)) {
               return refused(
-                `${id} is suspended, and that state does not clear by itself. start_computer resumes the saved session in about a second.`,
+                c.os === 'macos'
+                  ? `${id} is suspended, and that state does not clear by itself. If it was just started, resuming it failed. start_computer resumes the saved session, or tries again.`
+                  : `${id} is suspended, and that state does not clear by itself. start_computer resumes the saved session in about a second.`,
                 withoutCredentials(c),
               );
             }
-            if (last === 'stopped' && nothingAdmitted(c)) {
+            if (last === 'stopped' && idle(c)) {
               const why =
                 typeof c.secrets_error === 'string' && c.secrets_error.trim()
                   ? ` Its secrets were not delivered, so the platform stopped it: ${c.secrets_error.trim()}.`
                   : '';
               return refused(
-                `${id} is stopped.${why} start_computer boots it.`,
+                c.os === 'macos'
+                  ? `${id} is stopped, and that state does not clear by itself.${why} If it was just started, its boot failed. start_computer boots it, or tries again.`
+                  : `${id} is stopped.${why} start_computer boots it.`,
                 withoutCredentials(c),
               );
             }
@@ -1979,6 +2027,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
         // paste the field exists to end. mandala-computer-python's `VncConnect`
         // defaults it the same way and for the same reason.
         const bridged = vnc.clipboard === true;
+        const mac = c.os === 'macos';
         const socket = bridged
           ? 'THE CLIPBOARD CROSSES THIS SOCKET on this computer — the platform says so, so a noVNC ' +
             'client that negotiates the extended cut text pseudo-encoding copies and pastes over this ' +
@@ -2016,21 +2065,25 @@ export const registerComputers: Registrar = (server, session, opts) => {
           ? said(
               'Full control — keyboard and pointer. Treat this link as a password for that ' +
                 `desktop. ${DESKTOP_LINK_ENDS} A restart is what revokes one that has leaked.\n\n` +
-                'TO MOVE TEXT, use read_clipboard and write_clipboard. They need nothing of the ' +
-                "hardware, but on Linux they require a desktop image with its desktop's clipboard tool " +
-                'installed: xclip on X11, wl-clipboard (wl-paste/wl-copy) on Wayland images such as ' +
-                'Omarchy. An image without that tool gets a permanent 400 from both tools that names ' +
-                'it; changing runtime state or retrying cannot fix that image dependency. Where it is ' +
-                'present, prefer the ' +
-                'tools, and do not start by asking a person to paste into the desktop. ' +
-                'They also work on Windows, through the signed-in desktop session. Do NOT reach for xclip through exec instead: exec runs a login shell, so ' +
-                "the guest user's profile prints onto the same output your command does, ahead of it, " +
-                'which corrupts a read you are trying to parse; and a write through exec has to leave ' +
-                'xclip resident, redirect its output, travel base64 to survive an apostrophe, and then ' +
-                'be polled for, because being granted an X selection is asynchronous and a detached ' +
-                'xclip gives up its exit status. write_clipboard does all of that in one call and ' +
-                'confirms the selection was taken before it answers.\n\n' +
-                socket,
+                (mac
+                  ? 'This is a macOS computer: read_clipboard, write_clipboard and paste_text are ' +
+                    'refused there, and no restart changes that. Enter text with type_text (ASCII ' +
+                    'only) or work through exec.'
+                  : 'TO MOVE TEXT, use read_clipboard and write_clipboard. They need nothing of the ' +
+                    "hardware, but on Linux they require a desktop image with its desktop's clipboard tool " +
+                    'installed: xclip on X11, wl-clipboard (wl-paste/wl-copy) on Wayland images such as ' +
+                    'Omarchy. An image without that tool gets a permanent 400 from both tools that names ' +
+                    'it; changing runtime state or retrying cannot fix that image dependency. Where it is ' +
+                    'present, prefer the ' +
+                    'tools, and do not start by asking a person to paste into the desktop. ' +
+                    'They also work on Windows, through the signed-in desktop session. Do NOT reach for xclip through exec instead: exec runs a login shell, so ' +
+                    "the guest user's profile prints onto the same output your command does, ahead of it, " +
+                    'which corrupts a read you are trying to parse; and a write through exec has to leave ' +
+                    'xclip resident, redirect its output, travel base64 to survive an apostrophe, and then ' +
+                    'be polled for, because being granted an X selection is asynchronous and a detached ' +
+                    'xclip gives up its exit status. write_clipboard does all of that in one call and ' +
+                    'confirms the selection was taken before it answers.\n\n' +
+                    socket),
               links,
             )
           : said(

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { refused, said } from '../format.js';
 import * as P from '../paths.js';
 import {
+  beforeSending,
   PRESENTATION_DEFAULT,
   PRESENTATION_MAX,
   RETAINED_LISTING_MAX,
@@ -17,6 +18,7 @@ import {
   retainOptions,
   scopeId,
 } from '../results.js';
+import type { Session } from '../session.js';
 import type { Registrar } from './types.js';
 export const retentionSchema = z.strictObject({
   max_bytes_per_stream: z
@@ -61,13 +63,20 @@ const identity = {
     .length(36)
     .regex(/^res_[a-f0-9]{32}$/),
 };
+/** The computer a retained change is for, or a refusal that says nothing was sent. */
+export const changeTarget = (session: Session, computerId?: string): string =>
+  beforeSending(() => {
+    const id = session.resolve(computerId);
+    requireValue(scopeId(id), 'computer_id is not a valid computer id');
+    return id;
+  });
 export const registerResults: Registrar = (server, session) => {
   server.registerTool(
     'retain_execution_output',
     {
       title: 'Retain an explicit execution output version',
       description:
-        'Capture one immutable prefix version from volatile guest output by stable execution_id. Explicit guest I/O; never resumes, retries or replays a command. Each call creates a separate version. Capture may commit even if its response is lost. Default 1 MiB per stream/max 4 MiB and default 86400s/max 604800s retention; diagnostics separately capped 64 KiB. A full computer or account retained quota (shared with artifacts) is refused with 409 result_quota_exhausted and nothing captured: it clears only as objects expire or are deleted, so call list_results and list_artifacts and delete what is no longer needed rather than retry. A full platform store or too many captures in progress is refused with 429 result_capacity, also before anything is captured: it clears by itself, so send the same call again after its Retry-After (60 seconds).',
+        'Capture one immutable prefix version from volatile guest output by stable execution_id. Explicit guest I/O; never resumes, retries or replays a command. Each call creates a separate version. Capture may commit even if its response is lost. Default 1 MiB per stream/max 4 MiB and default 86400s/max 604800s retention; diagnostics separately capped 64 KiB. A full computer or account retained quota (shared with artifacts) is refused with 409 result_quota_exhausted and nothing captured: it clears only as objects expire or are deleted, so call list_results and list_artifacts and delete what is no longer needed rather than retry. A full platform store or too many captures in progress is refused with 429 result_capacity, with nothing stored: send the same call again after its Retry-After (60 seconds), and if it is refused again delete retained objects this account no longer needs. expires_at is the latest it is kept: a full store can remove the oldest objects of an account over its share sooner.',
       inputSchema: {
         computer_id: computerSchema,
         execution_id: z
@@ -79,13 +88,14 @@ export const registerResults: Registrar = (server, session) => {
       annotations: captureAnnotations,
     },
     ({ computer_id, execution_id, max_bytes_per_stream, retention_seconds }, extra) =>
-      retainedCall(extra.signal, true, async (signal) => {
-        const id = session.resolve(computer_id);
-        requireValue(scopeId(id));
-        const body = retainOptions({
-          ...(max_bytes_per_stream === undefined ? {} : { max_bytes_per_stream }),
-          ...(retention_seconds === undefined ? {} : { retention_seconds }),
-        });
+      retainedCall(extra.signal, 'capture', async (signal) => {
+        const id = changeTarget(session, computer_id);
+        const body = beforeSending(() =>
+          retainOptions({
+            ...(max_bytes_per_stream === undefined ? {} : { max_bytes_per_stream }),
+            ...(retention_seconds === undefined ? {} : { retention_seconds }),
+          }),
+        );
         const data = await session.api
           .with(signal)
           .boundedJson('POST', P.retainedOutput(id, execution_id), 8192, 201, { body });
@@ -184,8 +194,7 @@ export const registerResults: Registrar = (server, session) => {
     },
     ({ computer_id, result_id }, extra) =>
       retainedCall(extra.signal, true, async (signal) => {
-        const id = session.resolve(computer_id);
-        requireValue(scopeId(id));
+        const id = changeTarget(session, computer_id);
         await session.api.with(signal).boundedBytes('DELETE', P.result(id, result_id), 0, 204);
         return said('Retained result deleted.', { result_id, deleted: true });
       }),

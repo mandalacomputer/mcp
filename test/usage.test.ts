@@ -226,28 +226,32 @@ describe('the shortfalls', () => {
     expect(await read({})).not.toContain('TOO LOW');
   });
 
-  it('warns FIRST when a hypervisor could not be reached', async () => {
+  it('warns FIRST when usage history is missing, and does not promise it clears', async () => {
     // Ahead of the numbers, deliberately. A caveat after a figure is a caveat
     // a model has already acted on — and this one is not "some rows are
     // missing", it is "every number you just read is smaller than the truth".
     const text = await read({ degraded: true });
     expect(text.indexOf('TOO LOW')).toBeLessThan(text.indexOf('vCPU-hours'));
-    expect(text).toContain('this one clears');
+    expect(text).toContain('could not be read or was written off');
+    expect(text).toContain('do not keep retrying');
+    expect(text).not.toContain('this one clears');
+    expect(text).not.toContain('could not be reached');
+    expect(text).not.toContain('did not answer');
   });
 
-  it('keeps the shortfall that never clears apart from the one that does', async () => {
-    // Two facts, not two flavours of one: an unreachable host comes back and an
-    // old daemon does not, so telling a caller to wait for the second is advice
+  it('keeps the shortfall that never clears apart from the one that may', async () => {
+    // Two facts, not two flavours of one: a failed read can recover and an old
+    // daemon does not, so telling a caller to wait for the second is advice
     // that never comes true.
     const text = await read({ degraded: false, unmetered: true });
     expect(text).toContain('older than the meter');
     expect(text).toContain('waiting will not fix it');
-    expect(text).not.toContain('could not be reached');
+    expect(text).not.toContain('written off');
   });
 
   it('names both when both happened', async () => {
     const text = await read({ degraded: true, unmetered: true });
-    expect(text).toContain('could not be reached');
+    expect(text).toContain('written off');
     expect(text).toContain('older than the meter');
   });
 

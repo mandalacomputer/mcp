@@ -415,10 +415,12 @@ export function codeAdvice(err: APIError): string | undefined {
     case 'result_quota_exhausted':
       return `the computer\u2019s or the account\u2019s retained quota is full (${err.reason === 'account_quota' ? 'the account\u2019s' : err.reason === 'computer_quota' ? 'the computer\u2019s' : 'which one is in reason'}). Nothing was captured, and retrying does not help: it clears only when retained objects expire or are deleted. Call list_artifacts and list_results to see what is held, and delete_artifact or delete_result what is no longer needed`;
     case 'result_capacity':
-      // Refused before anything was reserved, and it clears by itself: the
-      // platform's store or free space is full, too many captures or reads are
-      // in progress for the account, or a stalled transfer started a pause.
-      return `the retained-results store has no room for this right now (the platform's store or free space is full, this account has too many captures or retained reads in progress, or it is in the pause that follows a stalled capture). This was refused before anything was reserved: nothing was captured, published or read, so there is nothing to look for or clean up. It clears by itself: send the same call again ${retryWait(err.retryAfterMs)}`;
+      // Nothing was stored, and it often clears by itself: the platform's
+      // store or free space is full, too many captures or reads are in
+      // progress for the account, or a stalled transfer started a pause. Not
+      // always: a full store refuses an account over its share of it until
+      // that account deletes. It can also stop a capture already under way.
+      return `the retained-results store has no room for this right now (the platform's store or free space is full, this account has too many captures or retained reads in progress, it is in the pause that follows a stalled capture, or a capture was stopped to make room). Nothing was stored or read, so there is nothing to look for or clean up. Send the same call again ${retryWait(err.retryAfterMs)}; if a capture or publish is refused again, call list_artifacts and list_results and delete what is no longer needed, because a full store refuses the accounts holding the most first`;
     case 'TRIAL_CREATE_PENDING':
       // The earlier create can be absent from list_computers while it is under
       // way (the platform refuses on it before it is listed), so the recovery
