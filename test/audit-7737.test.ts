@@ -294,6 +294,45 @@ describe('a retained change refused before it is sent', () => {
   });
 });
 
+describe('a retained change whose connection failed', () => {
+  const REFUSED = { code: 'ECONNREFUSED', syscall: 'connect' };
+  const RESET = { code: 'ECONNRESET', syscall: 'read' };
+  const artifact_id = 'art_0123456789abcdef0123456789abcdef';
+  const result_id = 'res_0123456789abcdef0123456789abcdef';
+  const execution_id = 'exec_0123456789abcdef0123456789abcdef';
+  const publish = { path: '/tmp/x', expected_size: 1, expected_sha256: 'a'.repeat(64) };
+
+  /** Every change fails in the connection, as `cause` says. */
+  const failing = (cause: { code: string; syscall: string }) => {
+    const fake = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if ((init?.method ?? 'GET').toUpperCase() !== 'GET')
+        throw new TypeError('fetch failed', { cause: Object.assign(new Error(cause.code), cause) });
+      return fake(input as never, init);
+    }) as typeof fetch;
+  };
+
+  it.each([
+    ['publish_artifact', publish, 'published'],
+    ['retain_execution_output', { execution_id }, 'published'],
+    ['delete_artifact', { artifact_id }, 'deleted'],
+    ['delete_result', { result_id }, 'deleted'],
+  ])('%s says nothing was done only when it was never sent', async (tool, args, done) => {
+    failing(REFUSED);
+    const unsent = await run(tool, { computer_id: 'vm-1', ...args });
+    expect(unsent.isError).toBe(true);
+    expect(textOf(unsent)).toContain('Retained operation not sent: could not reach ');
+    expect(textOf(unsent)).toContain(`Nothing was ${done}.`);
+    expect(textOf(unsent)).not.toContain('may have committed');
+
+    failing(RESET);
+    const lost = await run(tool, { computer_id: 'vm-1', ...args });
+    expect(lost.isError).toBe(true);
+    expect(textOf(lost)).toContain('may have committed');
+    expect(textOf(lost)).not.toContain('Nothing was');
+  });
+});
+
 describe('SSH on a computer that cannot run it', () => {
   const setting = {
     ...SSH_SETTING,
@@ -355,5 +394,25 @@ describe('a macOS suspend its host has no disk space for', () => {
     expect((await tools()).get('suspend_computer')?.description).toContain(
       'On a macOS computer that is a 507 with code insufficient_storage: nothing was paused or saved',
     );
+  });
+
+  it('is the exception to the same-key rule wherever that rule is given', async () => {
+    const byName = await tools();
+    const key = (tool: string) => {
+      const schema = byName.get(tool)?.inputSchema as
+        | { properties: Record<string, { description?: string }> }
+        | undefined;
+      return schema?.properties.idempotency_key.description;
+    };
+    expect(key('suspend_computer')).toContain('send the same call again with the same key');
+    expect(key('suspend_computer')).toContain(
+      'after a 507 with code insufficient_storage nothing was paused or saved and the key is spent',
+    );
+    expect(key('stop_computer')).not.toContain('507');
+    for (const file of ['../README.md', '../plugin/skills/mandala-computer/SKILL.md'])
+      expect(
+        readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\s+/g, ' '),
+        file,
+      ).toContain('The exception is `suspend_computer` refused with `507` `insufficient_storage`');
   });
 });

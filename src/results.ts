@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { BoundedBytes } from './api.js';
-import { APIError, CancelledError, codeAdvice, reasonKind } from './errors.js';
+import { APIError, CancelledError, codeAdvice, neverSent, reasonKind } from './errors.js';
 import { apiErrorMessage, refused, withErrorMetadata } from './format.js';
 export const RETAINED_OPERATION_MS = 90000;
 export const PRESENTATION_DEFAULT = 4096,
@@ -319,7 +319,7 @@ export async function retainedCall(
     if (signal.aborted || performance.now() >= end) throw new CancelledError('cancelled');
     return result;
   } catch (error) {
-    if (mutation && error instanceof NotSentError)
+    if (mutation && (error instanceof NotSentError || (error instanceof Error && neverSent(error))))
       return refused(
         `Retained operation not sent: ${error.message.replace(/\.$/, '')}. Nothing was ${mutation === 'capture' ? 'published' : 'deleted'}.`,
       );

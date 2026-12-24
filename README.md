@@ -409,12 +409,14 @@ and `delete_secret` need the current `revision_id`, and a stale one is a 409.
 secret cannot start again until that binding is removed. Saved memory holding a
 deleted secret is lost whatever the computer is bound to by then: a suspended
 computer's saved session, or a memory snapshot, saved while it was bound cannot
-be resumed or restored, and rebinding first does not help. To rotate without
-losing one, resume the computer before the delete, bind it to the new secret,
-then restart it (on macOS, stop and start it). A computer whose `egress_proxy`
-signs in with a deleted secret has every new connection refused until its proxy
-names a secret that exists. A bound computer runs, and its guest answers, a few seconds before its secrets
-land, so `wait_for_computer(until="guest")` on one also waits until they have;
+be resumed or restored, and rebinding first does not help. To keep the work in a
+suspended session, resume the computer and save the work before the delete, bind
+it to the new secret, then restart it (on macOS, stop and start it), which ends
+that session. The session in a memory snapshot that holds the secret is lost
+either way. A computer whose `egress_proxy` signs in with a deleted secret has
+every new connection refused until its proxy names a secret that exists. A bound
+computer runs, and its guest answers, a few seconds before its secrets land, so
+`wait_for_computer(until="guest")` on one also waits until they have;
 `get_computer` shows the gap as "its secrets are still on their way in".
 
 **Letting a program on the computer call the API without a key** —
@@ -642,7 +644,9 @@ with. What to do next depends on who answered:
   incomplete — names none, and the platform releases its key. Call the same
   tool again with the same `idempotency_key`: the platform carries it out if
   the key was released, or answers `idempotency_outcome_unknown` if not, and
-  only then does the case below apply.
+  only then does the case below apply. The exception is `suspend_computer`
+  refused with `507` `insufficient_storage`: its key is spent, so use a new one,
+  or none.
 - **The platform answered a `5xx` that names an `operation_id`**, or
   `idempotency_outcome_unknown`: the key is spent, and resending with it only
   answers `idempotency_outcome_unknown`.

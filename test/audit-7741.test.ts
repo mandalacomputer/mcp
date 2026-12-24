@@ -67,6 +67,8 @@ describe('what each tool says', () => {
     ['clone_computer', undefined, 'A macOS source must be stopped with no saved session'],
     ['restore_snapshot', undefined, 'the boot has started, not finished'],
     ['restore_snapshot', undefined, 'cannot be restored in place (409): use clone_snapshot'],
+    ['restore_snapshot', undefined, 'On Linux and Windows it leaves the computer RUNNING'],
+    ['restore_snapshot', 'wait', '(on macOS, once the boot has started)'],
     ['create_snapshot', undefined, 'refused with 409 code not_stopped'],
     ['create_snapshot', undefined, 'Stopping a suspended one discards its session'],
     ['create_snapshot', 'memory', 'Refused on a macOS computer (422)'],
@@ -82,6 +84,7 @@ describe('what each tool says', () => {
     ['get_credits', undefined, "any Mac's daily charge allowed for"],
     ['delete_secret', undefined, 'loses its outbound network'],
     ['delete_secret', undefined, 'then restart it (on macOS, stop and start it)'],
+    ['delete_secret', undefined, 'resume it and save the work before the delete'],
     ['create_credential_gateway_binding', 'origin', 'makes every call answer 403'],
     ['create_public_url', undefined, 'a visit never starts or resumes the computer'],
     ['get_operation', undefined, 'a macOS create until its boot ends'],
@@ -111,9 +114,21 @@ describe('what each tool says', () => {
       (f) => readFileSync(new URL(f, import.meta.url), 'utf8').replace(/\s+/g, ' '),
     );
     expect(readme).toContain('then restart it (on macOS, stop and start it)');
+    expect(readme).toContain('resume the computer and save the work before the delete');
     expect(skill).toContain('a Mac with secrets bound refuses `restart_computer`');
-    expect(skill).toContain('a running Mac gets either only at its next start');
+    expect(skill).toContain('A running Mac gets either only at its next start');
     expect(skill).not.toContain('a running computer gets a file binding at once');
+  });
+
+  it('gives the skill the limits the snapshot, secret and delete tools state', () => {
+    const skill = readFileSync(
+      new URL('../plugin/skills/mandala-computer/SKILL.md', import.meta.url),
+      'utf8',
+    ).replace(/\s+/g, ' ');
+    expect(skill).toContain('A macOS computer takes disk snapshots only, and only while');
+    expect(skill).toContain('On macOS it answers when the boot has started, not finished');
+    expect(skill).toContain('`secrets_pending` says whether it is still missing');
+    expect(skill).toContain('`delete_snapshot` is also safe to send again with the same id');
   });
 
   it('claims no two-minute limit on the hosted platform anywhere', async () => {
@@ -165,5 +180,7 @@ describe('what the answers say', () => {
     const args = { webhook_id: WEBHOOK.id };
     const said = textOf(await over([], 200, 'list_webhook_deliveries', args));
     expect(said).toContain('macOS computers send none');
+    expect(said).toContain('it is disabled, the person it answers for is suspended, or');
+    expect(said).toContain('If it is enabled, test_webhook queues one');
   });
 });

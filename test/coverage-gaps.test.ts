@@ -533,7 +533,7 @@ describe('secrets', () => {
     expect(d).toContain('SAVED MEMORY THAT HOLDS IT IS LOST');
     expect(d).toContain('memory snapshot');
     expect(d).toMatch(/Rebinding or unbinding first does not change that/);
-    expect(d).toMatch(/resume it before the delete/);
+    expect(d).toMatch(/resume it and save the work before the delete/);
   });
 });
 
