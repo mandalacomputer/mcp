@@ -14,6 +14,8 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-27
+
 ### Fixed
 
 - `suspend_computer` refused with `503` `suspend_failed` and
@@ -36,8 +38,9 @@ are wording changes, and they are behaviour changes in the way that matters.
   memory. A `create_computer` refused for want of room without a code says to
   send it again at most once, and for a macOS template to check `list_computers`
   first.
-- `click`, `scroll` and `mouse_button` say that a macOS computer refuses them
-  without a coordinate until something has moved the pointer.
+- `click`, `scroll` and `mouse_button` say that without a coordinate a macOS
+  computer acts where a tool last put the pointer, not where a person has since
+  moved it, and refuses them until a tool has put it somewhere.
 - `click` says that a macOS computer ignores `count` except for a left double or
   triple click, and clicks once. The tool's description and its answer both
   reported a multi-click there.
@@ -2382,7 +2385,8 @@ No effect on the tool surface, listed because it is most of the window.
 - Several parser fixes landed before that scanner was retired, each ported to
   and from the TypeScript SDK's byte-identical copy.
 
-[Unreleased]: https://github.com/mandalacomputer/mcp/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/mandalacomputer/mcp/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/mandalacomputer/mcp/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/mandalacomputer/mcp/compare/v0.36.2...v0.37.0
 [0.36.2]: https://github.com/mandalacomputer/mcp/compare/v0.36.1...v0.36.2
 [0.36.1]: https://github.com/mandalacomputer/mcp/compare/v0.36.0...v0.36.1

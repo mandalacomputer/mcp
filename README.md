@@ -442,10 +442,10 @@ or is held by required two-factor authentication; when a leaked credential is
 revoked with rotation; when support access opens or a control share of the
 computer is made; when an API key or connected app that could reach the computer
 is revoked or the key expires, whichever comes first (none is issued there for
-ten minutes after); when an SSH key that could log in to the computer is removed (none is issued there
-for ten minutes after); and when 16 newer tokens have been issued to the same
-computer, since it keeps at most 16 and drops the oldest at once, so forcing
-refreshes can end a token another program still holds. After a 401 with the
+ten minutes after); when an SSH key that could log in to the computer is removed
+(none is issued there for ten minutes after); and when 16 newer tokens have been
+issued to the same computer, since it keeps at most 16 and drops the oldest at
+once, so forcing refreshes can end a token another program still holds. After a 401 with the
 token, fetch a new one with `Mandala-Metadata-Refresh: true`. Not on a macOS
 computer: nothing answers the address there and a connection to it times out, so
 its programs cannot fetch a token. The setting still reads as on by default and
@@ -702,8 +702,8 @@ paused session), so the answer points at `get_computer` for its state. Without
 it, the session may already have been saved: read `get_computer` before any
 other lifecycle action, because `stop_computer` discards a saved session. For
 embedders, `suspendNotStarted` reads the field. Of a suspend's 409s, only reason
-`contention` clears by waiting. On Linux, `unsupported` needs a stop and a start (or a host repair by
-support), and one with no reason is unclassified. A macOS computer with any
+`contention` clears by waiting. On Linux, `unsupported` needs a stop and a start
+(or a host repair by support), and one with no reason is unclassified. A macOS computer with any
 secret bound cannot be suspended at all (code `secrets_bound`, reason
 `unsupported`), and a stop and a start does not change that while a secret is
 bound: stop it instead, which ends its session, or remove every binding with
@@ -1947,8 +1947,8 @@ not cover the next call or a full answer, so its closing text may be cut short;
 with no steps taken, the prompt and the thread's history may not have fit, and
 `cost_usd` says whether a model call was charged. It does not take `system` or
 `provider`: a run on credits uses the platform's own prompt and Anthropic, with
-`claude-sonnet-5-5` by default and `claude-opus-5-5` on request. The result reports `cost_usd`, the run's charge so far, and
-`credits_remaining_usd`, the balance the last step reported. A run whose credits
+`claude-sonnet-5-5` by default and `claude-opus-5-5` on request. The result
+reports `cost_usd`, the run's charge so far, and `credits_remaining_usd`, the balance the last step reported. A run whose credits
 run out partway, or no longer cover the next call or a full answer, ends with
 `stop: "credits_exhausted"`, and a run that cannot reserve its first call is
 refused `402` with a `top_up_url`; the tool reports that as the account's
