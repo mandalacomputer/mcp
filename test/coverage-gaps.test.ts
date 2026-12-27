@@ -130,6 +130,8 @@ describe('webhooks', () => {
     expect(text).toMatch(
       /connects to that WebSocket with since set to the cursor of the last delivery/,
     );
+    // A later one is past the dropped events, so a replay from it skips them.
+    expect(text).toContain('that computer that arrived before the first dropped one (not a cursor');
     expect(text).not.toContain('poll_events');
     expect(text).toContain('state: "dropped"');
     expect(text).not.toContain('in a few seconds to read what it answered');

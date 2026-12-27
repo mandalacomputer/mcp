@@ -441,8 +441,8 @@ lost or moved; when someone on the account is removed, suspended, changes role
 or is held by required two-factor authentication; when a leaked credential is
 revoked with rotation; when support access opens or a control share of the
 computer is made; when an API key or connected app that could reach the computer
-is revoked or the key expires (none is issued there for ten minutes after); when
-an SSH key that could log in to the computer is removed (none is issued there
+is revoked or the key expires, whichever comes first (none is issued there for
+ten minutes after); when an SSH key that could log in to the computer is removed (none is issued there
 for ten minutes after); and when 16 newer tokens have been issued to the same
 computer, since it keeps at most 16 and drops the oldest at once, so forcing
 refreshes can end a token another program still holds. After a 401 with the
@@ -694,15 +694,15 @@ with. What to do next depends on who answered:
 A `suspend_computer` refusal (400, 409 or 503) says whether saving began. With
 `suspend_outcome: "not_started"` this attempt was refused before it began
 pausing or saving, so the same call can be sent again with the same
-`idempotency_key`, except on a macOS computer's `503` `suspend_failed`, which
-spends the key. It does not say the computer is running: it may be stopped, or
-still paused from an earlier attempt (for example held for disk-space recovery,
-where `stop_computer` discards the paused session), so the answer points at
-`get_computer` for its state. Without it, the session may already have been
-saved: read `get_computer` before any other lifecycle action, because
-`stop_computer` discards a saved session. For embedders, `suspendNotStarted`
-reads the field. Of a suspend's 409s, only reason `contention` clears by
-waiting. On Linux, `unsupported` needs a stop and a start (or a host repair by
+`idempotency_key`, except on a macOS computer's `503` `suspend_failed`, or a
+`503` that names an `operation_id`, which spend the key. It does not say the
+computer is running: it may be stopped, or still paused from an earlier attempt
+(for example held for disk-space recovery, where `stop_computer` discards the
+paused session), so the answer points at `get_computer` for its state. Without
+it, the session may already have been saved: read `get_computer` before any
+other lifecycle action, because `stop_computer` discards a saved session. For
+embedders, `suspendNotStarted` reads the field. Of a suspend's 409s, only reason
+`contention` clears by waiting. On Linux, `unsupported` needs a stop and a start (or a host repair by
 support), and one with no reason is unclassified. A macOS computer with any
 secret bound cannot be suspended at all (code `secrets_bound`, reason
 `unsupported`), and a stop and a start does not change that while a secret is
@@ -1944,10 +1944,10 @@ to 2), the run's budget. Each model call is sized to what is left of it, and one
 that does not fit is not sent; the last call can still go over when a fallback
 model is billed too. A run ends with `stop: "max_cost"` when what is left does
 not cover the next call or a full answer, so its closing text may be cut short;
-with no steps taken, the prompt and the thread's history did not fit. It does
-not take `system` or `provider`: a run on credits uses the platform's own prompt
-and Anthropic, with `claude-sonnet-5-5` by default and `claude-opus-5-5` on
-request. The result reports `cost_usd`, the run's charge so far, and
+with no steps taken, the prompt and the thread's history may not have fit, and
+`cost_usd` says whether a model call was charged. It does not take `system` or
+`provider`: a run on credits uses the platform's own prompt and Anthropic, with
+`claude-sonnet-5-5` by default and `claude-opus-5-5` on request. The result reports `cost_usd`, the run's charge so far, and
 `credits_remaining_usd`, the balance the last step reported. A run whose credits
 run out partway, or no longer cover the next call or a full answer, ends with
 `stop: "credits_exhausted"`, and a run that cannot reserve its first call is

@@ -296,6 +296,8 @@ describe('the SSH tools over answers they cannot trust', () => {
     expect(text).not.toContain('can log in');
     expect(text).toContain('at most 200');
     expect(text).toContain('two-factor authentication');
+    expect(text).toContain('once they set it up, their keys count toward the same limit');
+    expect(text).not.toContain('their keys work once they set it up');
   });
 
   // Fewer than 200 on the computer means the limit is not why one was left out.

@@ -442,6 +442,12 @@ describe('a create or clone on a full Mac', () => {
     ['create_computer', '/computers', { template: 'macos' }, 'ask for less ram_mb'],
     ['clone_computer', '/computers/vm-1/clone', {}, 'never the one being cloned'],
     ['clone_snapshot', '/snapshots/snap-1/clone', { snapshot_id: 'snap-1' }, 'delete_snapshots'],
+    [
+      'clone_snapshot',
+      '/snapshots/snap-1/clone',
+      { snapshot_id: 'snap-1' },
+      "frees its place but only its own ram_mb. If that and the memory already free come to less than the snapshot's ram_mb, the clone is refused again",
+    ],
   ];
 
   it.each(cases)('%s says only deleting one makes room', async (tool, path, args, says) => {
@@ -468,6 +474,30 @@ describe('a create or clone on a full Mac', () => {
       expect(text).not.toContain('NOTHING WAS CREATED');
     },
   );
+
+  const noRoom = 'No hypervisor has room for that computer right now: it needs 8192 MB.';
+  const once = 'Resend at most once, and for a macOS template check list_computers first';
+
+  it.each(['No hypervisor can take a new computer right now.', noRoom])(
+    'a create refused without a code may be one too: %s',
+    async (error) => {
+      answering('POST', '/computers', { error }, 503);
+      const text = textOf(await run('create_computer', { idempotency_key: 'key-sent' }));
+      expect(text).toContain('with the SAME idempotency_key');
+      expect(text).toContain(once);
+    },
+  );
+
+  it.each([
+    ['create_computer', '/computers', { template: 'macos' }, 'The control plane is busy.'],
+    ['create_computer', '/computers', { template: 'macos' }, `Refused. ${noRoom}`],
+    ['clone_computer', '/computers/vm-1/clone', {}, noRoom],
+  ])('says so for no other refusal (%s %s %j %s)', async (tool, path, args, error) => {
+    answering('POST', path, { error }, 503);
+    const text = textOf(await run(tool, args));
+    expect(text).toContain('with the SAME idempotency_key');
+    expect(text).not.toContain('Resend at most once');
+  });
 
   it('is a known outcome that is not worth repeating', () => {
     const err = new UnavailableError('x', 503, full, undefined, { method: 'POST' });
@@ -530,5 +560,13 @@ describe('a macOS suspend its host has no disk space for', () => {
       ).toContain(
         'The exceptions are `suspend_computer` refused on a macOS computer with `507` `insufficient_storage`, or with `503` `suspend_failed` and `suspend_outcome: "not_started"`: nothing was paused or saved and the key is spent, so use a new one, or none.',
       );
+  });
+
+  it('is not the only refusal the README says spends the key', () => {
+    expect(
+      readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\s+/g, ' '),
+    ).toContain(
+      "except on a macOS computer's `503` `suspend_failed`, or a `503` that names an `operation_id`, which spend the key",
+    );
   });
 });
