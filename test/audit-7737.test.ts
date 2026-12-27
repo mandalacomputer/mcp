@@ -130,6 +130,24 @@ describe('what macOS computers refuse', () => {
     expect(text).toContain('THE CLIPBOARD DOES NOT CROSS THIS SOCKET');
   });
 
+  it('is not given the desktop connection limits, which every other computer has', async () => {
+    const limits = ['At most 16 desktop connections', 'at most 12 of them'];
+    const about = (await tools()).get('get_desktop_url')?.description;
+    for (const limit of limits) expect(about).toContain(limit);
+    expect(about).toContain('These limits do not apply to a macOS computer');
+    for (const control of [false, true]) {
+      const said = async (os: string) => {
+        answering('GET', '/computers/vm-1', { ...mac({ status: 'running', vnc }), os });
+        return textOf(await run('get_desktop_url', { control }));
+      };
+      const [onLinux, onMac] = [await said('linux'), await said('macos')];
+      for (const limit of limits) {
+        expect(onLinux).toContain(limit);
+        expect(onMac).not.toContain(limit);
+      }
+    }
+  });
+
   it('is said on every tool that is refused there', async () => {
     const byName = await tools();
     for (const name of [

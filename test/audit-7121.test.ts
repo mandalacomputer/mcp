@@ -62,6 +62,12 @@ describe('get_desktop_url', () => {
       expect(text).toContain('until the platform issues new desktop credentials');
       expect(text).toContain('removed or demoted');
       expect(text).toContain('during an MFA reset has their seat suspended (both links');
+      expect(text).toContain(
+        'required two-factor authentication is turned on for the account while anyone on it has not set it up',
+      );
+      expect(text).toContain(
+        'turns theirs off or has it removed (both links, on every computer of the account)',
+      );
       expect(text).toContain('rotates credentials it found leaked');
       expect(text).toContain('the account is suspended');
       expect(text).toContain('call get_desktop_url again');

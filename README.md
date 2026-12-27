@@ -311,19 +311,21 @@ can never be dropped and the call go ahead without it.
 `list_webhook_deliveries`, `delete_webhook`
 
 **SSH access** — `list_ssh_keys`, `ssh_key_challenge`, `add_ssh_key`,
-`remove_ssh_key`, `get_computer_ssh`, `set_computer_ssh`. Keys belong to the person the API key
-was issued to, not to the account. A key added with `add_ssh_key` (an API key
-or connected app) is accepted only by computers with SSH on in the account that
-credential acts on, and is removed when the credential is revoked; a key added
-from the dashboard is accepted on every account where that person is an owner
-or member. `list_ssh_keys` marks each key with where it works from the account
-the API key acts on: every account, this account only, or another account only
-(refused here; which account is not said). A key is registered once, so a key
-bound to another account cannot be added again here. `remove_ssh_key` removes
-only a key marked this account only: one added from the dashboard (every
-account) or bound to another account answers as if there were no such key, and
-the person removes it from the dashboard. A workspace-scoped key can read keys
-but not add or remove them. A key added without proof is **unproven**: it
+`remove_ssh_key`, `get_computer_ssh`, `set_computer_ssh`. Keys belong to the
+person the API key was issued to, not to the account. A key added with
+`add_ssh_key` (an API key or connected app) is accepted only by computers with
+SSH on in the account that credential acts on, and is removed when the
+credential is revoked; a key added from the dashboard is accepted on every
+account where that person is an owner or member. `list_ssh_keys` marks each key
+with where it works from the account the API key acts on: every account, this
+account only, or another account only (refused here; which account is not said).
+A key is registered once, so a key bound to another account cannot be added
+again here. `remove_ssh_key` removes only a key marked this account only: one
+added from the dashboard (every account) or bound to another account answers as
+if there were no such key, and the person removes it from the dashboard.
+Removing a key also ends the guest tokens of every computer it could log in to,
+and none is issued there for ten minutes after. A workspace-scoped key can read
+keys but not add or remove them. A key added without proof is **unproven**: it
 connects to a computer named by its id, and a computer named by its name is
 refused. To make it proven, `ssh_key_challenge` issues a challenge whose
 `sign_command` the person runs with their private key file, and `add_ssh_key`
@@ -361,10 +363,10 @@ computer's own browser, where `open_url` cannot send headers, click Continue.
 
 **Calling an API without handing the computer the key** —
 `list_credential_gateway_bindings`, `create_credential_gateway_binding`,
-`delete_credential_gateway_binding`. A binding names a secret from the
-account's store, an exact `https://` origin, a path prefix and the HTTP methods
-allowed. Programs inside the computer send requests to the binding's `base_url`
-followed by the provider path, with the placeholder as the API key —
+`delete_credential_gateway_binding`. A binding names a secret from the account's
+store, an exact `https://` origin, a path prefix and the HTTP methods allowed.
+Programs inside the computer send requests to the binding's `base_url` followed
+by the provider path, with the placeholder as the API key —
 `Authorization: Bearer <placeholder>` or `x-api-key: <placeholder>` (both values
 are in the answer) — and the platform sends them on with the secret in their
 place: **the secret never reaches the computer.** The secret goes upstream as
@@ -376,10 +378,12 @@ computer then runs with `ANTHROPIC_BASE_URL=<base_url>` and
 included; a request is limited to 7 MiB, an answer to 64 MiB and a call to 10
 minutes, with at most four calls at once per computer and per account. The
 origin's name is not looked up when the binding is made: one that does not
-resolve, or resolves to a private address, makes every call answer `403`. Up to
-8 per computer; a binding cannot be changed, only deleted and made again. Owners
-create and delete them; members can list them. Origins, paths and methods that
-can only be refused are refused before any request.
+resolve, or resolves to a private address, makes every call answer `403`. A
+provider redirect is not followed: it answers `502` without its status or
+`Location`, so call the final URL directly, through a binding that covers it. Up
+to 8 per computer; a binding cannot be changed, only deleted and made again.
+Owners create and delete them; members can list them. Origins, paths and methods
+that can only be refused are refused before any request.
 
 **Secrets** — `list_secrets`, `get_secret`, `create_secret`, `set_secret`,
 `replace_secret`, `delete_secret` for the account's secret store, and
@@ -432,17 +436,21 @@ the SSH setting, run a command (`exec`), send input, write or upload a file, or
 create a public URL, SSH key or webhook: those answer `403`, so a program that
 needs them uses an API key. It may read the computer, including which secrets
 and gateway bindings it has (not their values). A token ends after an hour, and
-earlier when it is revoked or the switch goes off; when the computer is
-deleted, lost or moved; when someone on the account is removed, suspended,
-changes role or is held by required two-factor authentication; when a leaked
-credential is revoked with rotation; when support access opens or a control
-share of the computer is made; when an API key or connected app that could
-reach the computer is revoked or the key expires (none is issued there for ten
-minutes after); and when 16 newer tokens have been issued to the same computer,
-since it keeps at most 16 and drops the oldest at once, so forcing refreshes can
-end a token another program still holds. After a 401 with the token, fetch a
-new one with `Mandala-Metadata-Refresh: true`. Neither tool
-ever answers a token: they read and flip the switch.
+earlier when it is revoked or the switch goes off; when the computer is deleted,
+lost or moved; when someone on the account is removed, suspended, changes role
+or is held by required two-factor authentication; when a leaked credential is
+revoked with rotation; when support access opens or a control share of the
+computer is made; when an API key or connected app that could reach the computer
+is revoked or the key expires (none is issued there for ten minutes after); when
+an SSH key that could log in to the computer is removed (none is issued there
+for ten minutes after); and when 16 newer tokens have been issued to the same
+computer, since it keeps at most 16 and drops the oldest at once, so forcing
+refreshes can end a token another program still holds. After a 401 with the
+token, fetch a new one with `Mandala-Metadata-Refresh: true`. Not on a macOS
+computer: nothing answers the address there and a connection to it times out, so
+its programs cannot fetch a token. The setting still reads as on by default and
+can be changed, but has no effect; give a program there an API key limited to
+that computer. Neither tool ever answers a token: they read and flip the switch.
 `get_guest_token_setting` says whether it is on (the default), how many
 unexpired tokens the computer holds and the address they are fetched from.
 `set_guest_token_setting` with `enabled: false` stops new fetches and revokes
@@ -767,21 +775,32 @@ the listing is every computer the key can see.
 
 ### Audit log
 
-`list_audit_log` reads `GET /api/v1/account/audit`: what was done on the
-account and by whom, newest first, a page at a time. Sign-ins, members, API
-keys and OAuth apps, secrets, workspaces, webhooks, public URLs, computer
+`list_audit_log` reads `GET /api/v1/account/audit`: what was done on the account
+and by whom, newest first, a page at a time. Sign-ins, password and two-factor
+changes, members, API keys and OAuth apps, SSH keys, desktop credentials
+reissued after a leak, secrets, workspaces, webhooks, public URLs, computer
 lifecycle, snapshots, schedules, plan changes, account policy changes, an
 account closure being requested, cancelled or started
 (`account.closure_requested`, `account.closure_cancelled`,
-`account.closure_started`), artifacts and retained results the platform
-removed early from a full store (`result.evicted`), and every action Mandala
-staff take on the account. Each entry carries its time, action
-(`object.verb`), target, result (`ok`, `refused`, `failed` or `unknown`),
+`account.closure_started`), artifacts and retained results the platform removed
+early from a full store (`result.evicted`), what the platform did on its own,
+and every action Mandala staff take on the account. Each entry carries its time,
+action (`object.verb`), target, result (`ok`, `refused`, `failed` or `unknown`),
 detail, and the actor: type, id, email at the time, role, how they
-authenticated, key id, staff label and address. An entry the platform wrote
-on its own, such as `result.evicted` or `account.closure_started`, names no
-person: its actor's type is `system` and its email is null. Entries never hold
-content; what a computer was asked to do interactively is in
+authenticated, key id, staff label and address. An entry the platform wrote on
+its own, such as `result.evicted` or `account.closure_started`, names no person:
+its actor's type is `system` and its email is null. Those entries are where to
+look when a computer stopped or disappeared and nobody did it:
+`computer.suspended_over_plan`, `computer.stopped_over_plan`,
+`computer.stopped_no_plan`, `computer.suspended_out_of_credit`,
+`computer.deletion_warned`, `computer.deleted_out_of_credit`,
+`computer.suspended_trial_ended`, `computer.stopped_trial_ended`,
+`computer.deleted_trial_ended` and `computer.start_failed_after_host_restart`,
+and for seats and webhooks `member.seat_suspended`, `member.seat_restored`,
+`webhook.disabled` and `webhook.enabled`. A result of `unknown` on such a stop
+means the host did not answer, so the computer may have stopped. The address is
+null on an account other than the one the person was working in. Entries never
+hold content; what a computer was asked to do interactively is in
 `list_activities`.
 
 It takes `from` and `to` (an RFC 3339 time with a zone, or a date), `actor`
@@ -1533,15 +1552,22 @@ tool result lands in a model's context and from there in whatever captured it.
 It is also why `get_desktop_url` carries no `readOnlyHint` even though its route
 neither writes nor spends: hosts treat that hint as licence to call without
 asking, so keeping it would let a model pass out control of a desktop with
-nobody prompted. A link works until the platform issues new desktop
-credentials: a restart, a move to another workspace, anyone on the account being
-removed or demoted (both links, every computer of the account), a seat
-suspended (every computer of the account: both links when a member or owner
-loses their seat, only the watch-only view and embed link when only viewers
-do), an account owner transferred during an MFA reset having their seat
-suspended (both links, every computer of the account), a rotation of credentials found leaked, or the account being
+nobody prompted. A link works until the platform issues new desktop credentials:
+a restart, a move to another workspace, anyone on the account being removed or
+demoted (both links, every computer of the account), a seat suspended (every
+computer of the account: both links when a member or owner loses their seat,
+only the watch-only view and embed link when only viewers do), an account owner
+transferred during an MFA reset having their seat suspended (both links, every
+computer of the account), required two-factor authentication being turned on
+while anyone on the account has not set it up, or someone on an account that
+requires it turning theirs off or having it removed (both links, every computer
+of the account), a rotation of credentials found leaked, or the account being
 suspended. A stop and a start leave it working; call `get_desktop_url` again for
-a current link.
+a current link. At most 16 desktop connections can be open to one computer at
+once, 12 of them watch-only or through a share link; across the owning account's
+computers on the same server the limits are 48 and 40, and a busy server can
+allow fewer. One past a limit is refused with a 409 until an open connection
+closes. These limits do not apply to a macOS computer.
 
 **Templates and builds are the account's, and need an account-wide key.** A
 key confined to a workspace is refused (403) by `publish_template`,

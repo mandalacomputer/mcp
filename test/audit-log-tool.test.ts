@@ -149,7 +149,25 @@ describe('list_audit_log', () => {
     expect(description).toContain('at most the 20 that ended most recently');
     expect(description).toContain('narrower from/to');
     expect(description).toContain('row-limit-refused');
+    expect(description).toContain('row-limit-sign-ins');
+    expect(description).toContain('row-limit-switches');
     expect(description).not.toContain('gaps says when');
+  });
+
+  it('names what the platform did on its own, and says what target holds', async () => {
+    const { client } = await open();
+    const { tools } = await client.listTools();
+    const description = tools.find((t) => t.name === 'list_audit_log')?.description ?? '';
+    for (const says of [
+      'two_factor.',
+      'desktop_credentials.rotated',
+      'computer.suspended_out_of_credit',
+      'computer.stopped_no_plan',
+      'member.seat_suspended',
+      "the account's own id, acc-…",
+    ])
+      expect(description).toContain(says);
+    expect(description).not.toContain('null when it is about the whole account');
   });
 
   it.each([

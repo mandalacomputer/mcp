@@ -87,9 +87,11 @@ type Setting = {
   pending: boolean;
   key_count: number;
   /**
-   * How many of those the computer is given: fewer than `key_count` only when
-   * the account holds more keys than one computer accepts (200). Absent from a
-   * platform that predates it.
+   * How many of those the computer is given; only these can log in. Fewer than
+   * `key_count` in two cases: the account requires two-factor authentication
+   * and some people have not set it up (their keys are left out until they do),
+   * or more keys than one computer accepts (200) remain. Absent from a platform
+   * that predates it.
    */
   keys_pushed?: number;
   /** Why the hypervisor refused the current setting, when it did. */
@@ -131,6 +133,18 @@ function settingOf(body: unknown): Setting | undefined {
   };
 }
 
+/** The most keys one computer accepts. */
+const MAX_COMPUTER_KEYS = 200;
+
+/** Why some of the account's keys are not on a computer, and what brings them back. */
+function keysLeftOut(pushed: number, count: number): string {
+  const head = `${pushed === 0 ? 'None' : `Only ${pushed}`} of the account's ${count} keys ${pushed === 1 ? 'is' : 'are'} on this computer; connecting with any of the rest is refused.`;
+  const mfa =
+    'people who have not set up the two-factor authentication this account requires; their keys work once they set it up';
+  if (pushed < MAX_COMPUTER_KEYS) return `${head} The keys left out belong to ${mfa}.`;
+  return `${head} One computer accepts at most ${MAX_COMPUTER_KEYS} keys: past that, the keys of the members who joined most recently, and each person's newest keys, are left out. If this account requires two-factor authentication, keys left out can also belong to ${mfa}.`;
+}
+
 /** The sentence in front of a setting: whether SSH will work, and if not, why. */
 function settingLine(s: Setting): string {
   const state = s.enabled ? 'SSH is ON' : 'SSH is off';
@@ -153,7 +167,7 @@ function settingLine(s: Setting): string {
     s.key_count === 0
       ? 'No keys can log in yet — add one with add_ssh_key.'
       : s.keys_pushed !== undefined && s.keys_pushed < s.key_count
-        ? `Only ${s.keys_pushed} of the account's ${s.key_count} keys are on this computer (one computer accepts at most 200); connecting with any of the rest is refused. The keys left out are those of the members who joined most recently, and each person's newest keys.`
+        ? keysLeftOut(s.keys_pushed, s.key_count)
         : `${s.key_count} key${s.key_count === 1 ? '' : 's'} (every owner's and member's) can log in.`;
   const unknown =
     s.available === null
@@ -315,10 +329,14 @@ export const registerSSH: Registrar = (server, session) => {
     {
       title: 'Remove an SSH public key',
       description:
-        'Remove one of your SSH keys. New connections with it are refused at once, and it is removed from the computers it was written into within moments, and any session opened with it is closed as each computer receives the new key list. Only a key bound to the account this API key acts on, one list_ssh_keys marks "this account only", can be removed here. Any other key, one added from the dashboard ("every account") or one bound to another account ("another account only"), answers as if there were no such key, and is removed from the dashboard.',
+        'Remove one of your SSH keys. New connections with it are refused at once, and it is removed from the computers it was written into within moments, and any session opened with it is closed as each computer receives the new key list. Guest tokens end at once on every computer the key could log in to, and none is issued there for ten minutes after, so a program on one of them that calls the API with a guest token gets 401 and cannot fetch another until then. Only a key bound to the account this API key acts on, one list_ssh_keys marks "this account only", can be removed here. Any other key, one added from the dashboard ("every account") or one bound to another account ("another account only"), answers as if there were no such key, and is removed from the dashboard.',
       inputSchema: {
         ...keyIdArg,
-        confirm: z.literal(true).describe('Must be true. This stops the key opening connections.'),
+        confirm: z
+          .literal(true)
+          .describe(
+            'Must be true. This stops the key opening connections and ends the guest tokens of the computers it could log in to.',
+          ),
       },
       annotations: { destructiveHint: true, idempotentHint: true },
     },
@@ -368,7 +386,7 @@ export const registerSSH: Registrar = (server, session) => {
     {
       title: 'Switch SSH on or off for a computer',
       description:
-        'Turn SSH on or off for a computer. On, the computer runs an SSH server reachable only through the platform jump host, accepting the keys of every owner and member of the account, except keys added through an API key or connected app on another account, and keys of a member whose seat is suspended; off, the server stops and open SSH sessions are closed. No restart either way. Owners and members only. A macOS computer does not support SSH: 409, and nothing is stored.',
+        'Turn SSH on or off for a computer. On, the computer runs an SSH server reachable only through the platform jump host, accepting the keys of every owner and member of the account, except keys added through an API key or connected app on another account, keys of a member whose seat is suspended, and, while the account requires two-factor authentication, keys of a person who has not set it up; off, the server stops and open SSH sessions are closed. No restart either way. Owners and members only. A macOS computer does not support SSH: 409, and nothing is stored.',
       inputSchema: {
         ...idArg,
         enabled: z.boolean().describe('true to switch SSH on, false to switch it off.'),

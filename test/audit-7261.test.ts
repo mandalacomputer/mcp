@@ -165,6 +165,8 @@ describe('tool texts', () => {
       expect(text).toMatch(/run a command \(exec\), send input, write or upload a file/);
       expect(text).toMatch(/connected app that could reach the computer is revoked/);
       expect(text).toContain('ten minutes');
+      expect(text).toContain('when an SSH key that could log in to the computer is removed');
+      expect(text).toContain('Not on a macOS computer');
     }
   });
 
