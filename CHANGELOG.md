@@ -21,7 +21,7 @@ are wording changes, and they are behaviour changes in the way that matters.
   paused or saved, the computer is still running and the `idempotency_key` is
   spent, so a retry needs a new key or none, instead of advising the same key.
   So does any other `not_started` 503 that names an `operation_id`, without
-  saying the computer is running.
+  saying the computer is running. The README names both.
 - `suspend_computer` and `set_computer_secrets` say that a macOS computer with
   any secret bound cannot be suspended (409, `secrets_bound`), and that a stop
   and a start does not change that: stop it instead, or remove every binding and
@@ -31,7 +31,13 @@ are wording changes, and they are behaviour changes in the way that matters.
 - `create_computer`, `clone_computer` and `clone_snapshot` say what a full Mac
   means (`503`, code `host_full`): nothing was created, waiting, stopping or
   suspending does not help, and a macOS computer has to be deleted first. They
-  used to say to send the call again after a short wait.
+  used to say to send the call again after a short wait. `clone_snapshot` also
+  says to compare the sizes first, because deleting a computer frees only its own
+  memory. A `create_computer` refused for want of room without a code says to
+  send it again at most once, and for a macOS template to check `list_computers`
+  first.
+- `click`, `scroll` and `mouse_button` say that a macOS computer refuses them
+  without a coordinate until something has moved the pointer.
 - `click` says that a macOS computer ignores `count` except for a left double or
   triple click, and clicks once. The tool's description and its answer both
   reported a multi-click there.
@@ -46,7 +52,8 @@ are wording changes, and they are behaviour changes in the way that matters.
   keys are not on the computer. While an account requires two-factor
   authentication, the keys of a person who has not set it up are left out until
   they do. The tools blamed the limit of 200 keys per computer instead,
-  whatever the number of keys. The `set_computer_ssh` description names this
+  whatever the number of keys. Past 200 keys they say that such a person's keys
+  then count toward the limit. The `set_computer_ssh` description names this
   exclusion too.
 - `get_guest_token_setting`, `set_guest_token_setting` and the README say that
   guest tokens do not work on a macOS computer: nothing answers the token
@@ -56,6 +63,8 @@ are wording changes, and they are behaviour changes in the way that matters.
   the README say that removing an SSH key ends the guest tokens of every
   computer the key could log in to, and that none is issued there for ten
   minutes after.
+- `get_guest_token_setting`, `set_guest_token_setting` and the README say that an
+  API key ends guest tokens when it is revoked or expires, whichever comes first.
 - `get_desktop_url` and the README say that both desktop links on every
   computer of the account also stop working when required two-factor
   authentication is turned on while someone on the account has not set it up,
@@ -86,7 +95,8 @@ are wording changes, and they are behaviour changes in the way that matters.
 - `list_webhook_deliveries` and the answer for a dropped test say that a
   delivery cursor beginning `test:` (a test delivery) or `body:` (an event that
   carried no cursor) is not a stream position and must not be passed as
-  `since`.
+  `since`. The answer for a dropped test says to replay from the last delivery
+  before the first dropped one; a later one would skip the dropped events.
 - `create_credential_gateway_binding` says an account on pay as you go can make
   a binding too, not only one with a paid plan or a trial.
 - `create_credential_gateway_binding` says that a provider redirect, or an
@@ -119,7 +129,7 @@ are wording changes, and they are behaviour changes in the way that matters.
 - `max_cost_usd` is described as the budget each model call is sized to, and the
   `max_cost` and `credits_exhausted` verdicts say the last text may be cut
   short, and that a `max_cost` run with no steps may not have fit its prompt and
-  history.
+  history. The README adds that `cost_usd` says whether a call was charged.
 - `clone_computer` and `clone_snapshot` say that the copy does not take the
   source's idle window, snapshot schedule, end time, browser proxy or egress
   proxy, and that a memory fork therefore starts with its traffic going out

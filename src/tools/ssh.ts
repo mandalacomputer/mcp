@@ -139,10 +139,10 @@ const MAX_COMPUTER_KEYS = 200;
 /** Why some of the account's keys are not on a computer, and what brings them back. */
 function keysLeftOut(pushed: number, count: number): string {
   const head = `${pushed === 0 ? 'None' : `Only ${pushed}`} of the account's ${count} keys ${pushed === 1 ? 'is' : 'are'} on this computer; connecting with any of the rest is refused.`;
-  const mfa =
-    'people who have not set up the two-factor authentication this account requires; their keys work once they set it up';
-  if (pushed < MAX_COMPUTER_KEYS) return `${head} The keys left out belong to ${mfa}.`;
-  return `${head} One computer accepts at most ${MAX_COMPUTER_KEYS} keys: past that, the keys of the members who joined most recently, and each person's newest keys, are left out. If this account requires two-factor authentication, keys left out can also belong to ${mfa}.`;
+  const mfa = 'people who have not set up the two-factor authentication this account requires; ';
+  if (pushed < MAX_COMPUTER_KEYS)
+    return `${head} The keys left out belong to ${mfa}their keys work once they set it up.`;
+  return `${head} One computer accepts at most ${MAX_COMPUTER_KEYS} keys: past that, the keys of the members who joined most recently, and each person's newest keys, are left out. If this account requires two-factor authentication, keys left out can also belong to ${mfa}once they set it up, their keys count toward the same limit.`;
 }
 
 /** The sentence in front of a setting: whether SSH will work, and if not, why. */

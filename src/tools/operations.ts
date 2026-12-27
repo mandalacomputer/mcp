@@ -111,8 +111,24 @@ const MAC_FULL_NEXT_STEP: Record<string, string> = {
   clone_computer:
     "Tell the user, and ask whether another macOS computer can be deleted, never the one being cloned. The source's own memory counts too, so one that has more than half of the memory the Mac gives to computers cannot be cloned even when it is the only one there.",
   clone_snapshot:
-    'Tell the user, and ask which macOS computer to delete, without delete_snapshots, which would delete its snapshots too.',
+    "Compare sizes before asking the user to delete anything: deleting a macOS computer frees its place but only its own ram_mb. If that and the memory already free come to less than the snapshot's ram_mb, the clone is refused again, and it can take deleting both computers. When memory is what is short, the refusal says how much is free; when the Mac already holds two computers, it does not. Then tell the user, and ask which macOS computer to delete, without delete_snapshots, which would delete its snapshots too.",
 };
+
+/**
+ * How a create refused for want of room begins when the refusal has no code. A
+ * full Mac can answer it too, and that does not clear by waiting.
+ */
+const NO_ROOM = [
+  'No hypervisor can take a new computer right now',
+  'No hypervisor has room for that computer right now',
+];
+
+/** Whether a create was refused with a {@link NO_ROOM} message. */
+function createFoundNoRoom(err: APIError, tool: string): boolean {
+  if (tool !== 'create_computer' || err.status !== 503) return false;
+  const said = (err.body as { error?: unknown } | null | undefined)?.error;
+  return typeof said === 'string' && NO_ROOM.some((start) => said.startsWith(start));
+}
 
 /**
  * The answer to a lifecycle tool call that failed, with what its key means.
@@ -179,6 +195,10 @@ export function keyedFailure(
       `\n\nThe platform answered this itself and named no operation, so nothing may have been done: an answer like this is usually a refusal given before the call was sent anywhere, which releases idempotency_key "${key}". ` +
       `Call ${tool} again with the SAME idempotency_key "${key}" (after a short wait on a busy or unavailable answer): if the key was released the platform carries the call out, and if not it answers idempotency_outcome_unknown and says what to read before anything else. ` +
       `Do not switch to a new key or none for this resend — that is the one that could make a second ${what}.`;
+    if (createFoundNoRoom(err as APIError, tool)) {
+      text +=
+        " Resend at most once, and for a macOS template check list_computers first: if the account's Mac is full, waiting does not help.";
+    }
   } else if (platformAnsweredFailure(err)) {
     const op = operationIdOf((err as APIError).body);
     text +=

@@ -96,6 +96,8 @@ describe('what each tool says', () => {
     ['update_computer', undefined, 'Not available on a macOS computer'],
     ['press_key', 'hold_seconds', 'at most 30, and at most 10 on a macOS computer'],
     ['click', 'count', 'any other count above 1 is ignored there and clicks once'],
+    ['click', 'x', 'On a macOS computer leaving them out is refused until something has moved'],
+    ['scroll', undefined, 'on a macOS computer that is refused until something has moved'],
     ['set_computer_secrets', undefined, 'A macOS computer cannot be suspended while ANY secret'],
     ['set_computer_secrets', undefined, 'and cannot be suspended (suspend_computer is refused)'],
     ['create_computer', undefined, 'holds at most two, counting stopped, suspended and building'],
