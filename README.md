@@ -1129,7 +1129,10 @@ answer is to watch that deletion finish, never to go and delete something else.
 computer's automatic snapshot is taken in; `get_retention` is what says how many
 of them survive, and it takes no computer because the window belongs to the
 account. Only automatic snapshots are ever aged out, so taking one with
-`create_snapshot` is how a model keeps something past it.
+`create_snapshot` is how a model keeps something past it. It is not a guarantee
+against everything: a pay-as-you-go account whose balance has been used up for
+30 days may, after a warning, have its computers and all their snapshots
+deleted, manual ones included.
 
 **A usage total that is short does not look short.** `get_usage` answers what
 the account has used — read it before and after a batch to monitor resources.
@@ -1282,13 +1285,15 @@ shows at most 300 rows; `offset` (default 0) skips that many of the newest, and
 when older rows exist the reply says the `offset` to read on with. A non-zero
 `offset` at or past the end is refused rather than answered as an empty
 listing. The two
-kinds share those quotas, and usage also counts captures in progress and deleted
-objects not yet cleaned up. A full quota refuses a capture with `409`
-`result_quota_exhausted` and nothing captured; it clears only as objects expire
-or are deleted, so list and delete rather than retry. The listings are also how
-to find a version whose capture answer was lost. `expires_at` is the latest a
-version is kept: a full platform store can remove the oldest objects of an
-account over its share sooner.
+kinds share those quotas, and usage also counts captures in progress, and failed
+captures and publishes and deleted objects not yet cleaned up, none of which are
+listed. A full quota refuses a capture with `409` `result_quota_exhausted` and
+nothing captured. If a capture or publish has just failed, or an object was just
+deleted, wait a few seconds and send the call again before deleting anything;
+otherwise the quota clears only as objects expire or are deleted, so list and
+delete. The listings are also how to find a version whose capture answer was
+lost. `expires_at` is the latest a version is kept: a full platform store can
+remove the oldest objects of an account over its share sooner.
 
 All ten retained tools resolve the computer selection once. Reads are passive
 but require current authorization and scope availability; retained bytes can be
@@ -1915,33 +1920,45 @@ API budget before it begins. Partial failures stop the run without replaying inp
 
 Without a model key, `run_agent` can run on the account's Mandala AI credits.
 The server reads `GET /credits` on the session's own API key and registers
-`run_agent` only when the account is not frozen and has at least $0.02
-available, the least a run's first model call can reserve (it reserves $0.25, or
-all that is left when less). On stdio that read
-happens once, at startup. Over HTTP it happens per session, at initialize, with
-that caller's bearer token; a caller who sends `X-Model-Key` is not asked, and no
-operator key or setting is ever used. Any failure of the read — a refusal (a
-workspace-scoped key cannot read the account-wide ledger), an error, a timeout or
-a record that does not parse — leaves `run_agent` out. A session started
-unfunded does not gain the tool when credits arrive later; reconnect, or restart
-a stdio server.
+`run_agent` only when the account is not frozen and has at least $0.03
+available, about what a first model call needs on `claude-sonnet-5-5` with a
+short prompt. A first call on `claude-opus-5-5` needs about $0.06, and a long
+prompt needs more on either model, so a run can still be refused with a `402`
+when the tool is offered. Each model call reserves its estimated input and
+longest answer, at least $0.25, or all that is left of the credits or of
+`max_cost_usd` when that is less; its answer is limited to what was reserved,
+and a call that does not fit is not sent. On stdio the credits are read once, at
+startup. Over HTTP they are read per session, at initialize, with that caller's
+bearer token; a caller who sends `X-Model-Key` is not asked, and no operator key
+or setting is ever used. Any failure of the read — a refusal (a workspace-scoped
+key cannot read the account-wide ledger), an error, a timeout or a record that
+does not parse — leaves `run_agent` out. A session started unfunded does not
+gain the tool when credits arrive later; reconnect, or restart a stdio server.
+This includes a session started just after a plan renewal with no other credit:
+the new period's allowance is issued once the renewal invoice is paid, usually
+about an hour later, and until then `get_credits` shows a grant with
+`granted_micros` 0.
 
 On credits `run_agent` takes `max_cost_usd` (0.25 to 20; the platform defaults
-to 2), the most a run may start spending. The last model call can go past it,
-and a run that reaches it ends with `stop: "max_cost"`. It does not take
-`system` or `provider`: a run on credits uses the platform's own prompt and
-Anthropic, with `claude-sonnet-5-5` by default and `claude-opus-5-5` on request.
-The result reports `cost_usd`, the run's charge so far, and
+to 2), the run's budget. Each model call is sized to what is left of it, and one
+that does not fit is not sent; the last call can still go over when a fallback
+model is billed too. A run ends with `stop: "max_cost"` when what is left does
+not cover the next call or a full answer, so its closing text may be cut short;
+with no steps taken, the prompt and the thread's history did not fit. It does
+not take `system` or `provider`: a run on credits uses the platform's own prompt
+and Anthropic, with `claude-sonnet-5-5` by default and `claude-opus-5-5` on
+request. The result reports `cost_usd`, the run's charge so far, and
 `credits_remaining_usd`, the balance the last step reported. A run whose credits
-run out partway ends with `stop: "credits_exhausted"`, and a run that cannot
-reserve its first call is refused `402` with a `top_up_url`; the tool reports
-that as the account's credits running out, with the billing page, rather than as
-a plan limit or the model provider's billing error. The platform reports its
-AI service failing a run on credits as `Mandala AI is unavailable` over the
-provider's status. On such a run that sentence, at any status, and any other
-`402`, are worded as the service failing, not as the caller's credential, the
-computer, the request or a model key. `run_agent_chat` is never registered
-without a model key: the platform runs that route only on the caller's own key.
+run out partway, or no longer cover the next call or a full answer, ends with
+`stop: "credits_exhausted"`, and a run that cannot reserve its first call is
+refused `402` with a `top_up_url`; the tool reports that as the account's
+credits running out, with the billing page, rather than as a plan limit or the
+model provider's billing error. The platform reports its AI service failing a
+run on credits as `Mandala AI is unavailable` over the provider's status. On
+such a run that sentence, at any status, and any other `402`, are worded as the
+service failing, not as the caller's credential, the computer, the request or a
+model key. `run_agent_chat` is never registered without a model key: the
+platform runs that route only on the caller's own key.
 
 `get_credits` reads the ledger: available, balance, held, debt, whether the
 account is frozen, this period's plan grant, the unexpired lots and one page of

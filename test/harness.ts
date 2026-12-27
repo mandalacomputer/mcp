@@ -441,7 +441,7 @@ export const CREDITS = {
   next_before: null,
 };
 
-/** An account whose credits pay for a run: $4.50 available, past the $0.25 a first call needs. */
+/** An account whose credits pay for a run: $4.50 available, well past what a first call needs. */
 export const FUNDED_CREDITS = {
   balance_micros: 4_750_000,
   available_micros: 4_500_000,

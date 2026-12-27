@@ -62,9 +62,9 @@ export function stopVerdict(stop: string, steps: unknown): string {
     : stop === 'max_steps'
       ? `RAN OUT OF STEPS after ${typeof steps === 'number' ? steps : 'its max_steps'} — the task is probably unfinished`
       : stop === 'credits_exhausted'
-        ? "RAN OUT OF AI CREDITS — the task is probably unfinished. A person can top up the account's credits on its billing page, or configure a model key"
+        ? "RAN OUT OF AI CREDITS: the account's credit was unavailable, or did not cover the next model call or a full answer, so the last text may be cut short — the task is probably unfinished. A person can top up the account's credits on its billing page, or configure a model key; if the plan has just renewed, get_credits shows whether its new allowance is still to come (granted_micros 0)"
         : stop === 'max_cost'
-          ? 'REACHED max_cost_usd: another model call would have gone past it — the task is probably unfinished'
+          ? 'REACHED max_cost_usd: what was left under it did not cover the next model call or a full answer, so the last text may be cut short — the task is probably unfinished. If no step was taken, the prompt and the conversation so far may not fit under it: raise max_cost_usd or start a new thread'
           : stop === 'refusal'
             ? 'the model declined the task'
             : stop === 'pause_turn'

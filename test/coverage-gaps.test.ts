@@ -196,6 +196,9 @@ describe('retained listings', () => {
     expect(text).not.toContain('not shown');
     expect(text).toContain('Computer quota: 2 of 256 objects');
     expect(text).toContain('Account quota: 3 of 2000 objects');
+    // What the usage counts and no listing shows, so nothing is deleted for it.
+    expect(text).toContain('failed captures and publishes and deleted objects not yet cleaned up');
+    expect(text).toContain('wait a few seconds and list again before deleting anything');
     expect(text).toContain(ARTIFACT_LISTING.artifacts[0].artifact_id);
   });
 
@@ -365,6 +368,9 @@ describe('retained listings', () => {
       const text = textOf(res);
       expect(text, tool).toContain('Nothing was captured');
       expect(text, tool).toContain('the computer’s)');
+      expect(text, tool).toContain(
+        'wait a few seconds and send the same call again before deleting anything',
+      );
       expect(text, tool).toMatch(/list_artifacts and list_results/);
       expect(text, tool).not.toContain('may have committed');
     }
@@ -418,7 +424,7 @@ describe('retained listings', () => {
   it('publish_artifact and retain_execution_output describe the quota refusal', async () => {
     for (const tool of ['publish_artifact', 'retain_execution_output'])
       expect(await description(tool), tool).toMatch(
-        /409 result_quota_exhausted.*list_(artifacts|results)/,
+        /409 result_quota_exhausted.*wait a few seconds and send the call again before deleting anything.*list_(artifacts|results)/,
       );
   });
 

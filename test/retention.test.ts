@@ -54,6 +54,9 @@ describe('get_retention', () => {
     // CONTAINS a capture, and that snapshots taken by hand are not touched.
     expect(text).toContain('THAT HAVE ONE');
     expect(text).toMatch(/by hand are never aged out/);
+    // Never aged out is not permanent.
+    expect(text).toContain('an account out of balance for 30 days may still');
+    expect(text).not.toContain('never removed automatically');
     await close();
   });
 
@@ -91,6 +94,16 @@ describe('get_retention', () => {
     // because the same three zeroes mean opposite things as an entitlement and
     // as a daemon policy.
     expect(text).not.toMatch(/kept forever|deleted/);
+    expect(text).not.toContain('never removed automatically');
+  });
+
+  it('describes what can still remove a snapshot, without promising that one is permanent', async () => {
+    const { client, close } = await connect();
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'get_retention');
+    await close();
+    expect(tool?.description).not.toContain('never removed automatically');
+    expect(tool?.description).toContain('balance has been used up for 30 days');
+    expect(tool?.description).toContain('smaller paid plan applies the smaller window at once');
   });
 
   it.each([

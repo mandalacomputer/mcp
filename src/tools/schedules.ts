@@ -89,7 +89,7 @@ function state(s: AgentSchedule): string {
 function describe(s: AgentSchedule): string {
   const parts = [
     `${s.id}${s.name ? ` (${s.name})` : ''} on ${s.computer_id}: ${JSON.stringify(s.cron)} in ${s.timezone}, ${state(s)}.`,
-    `Each fire starts a background run with model ${s.model}, at most ${s.max_steps} step(s), and no model call starts once it has spent $${s.max_cost_usd} of AI credits (the last one can go over)${s.thread_id ? `, continuing thread ${s.thread_id} (once it is full the next fire moves the schedule on to a new thread that carries on from it, and the schedule then names that one)` : ', starting afresh and keeping no thread (get_agent_run reads each run by id)'}.`,
+    `Each fire starts a background run with model ${s.model}, at most ${s.max_steps} step(s), and a budget of $${s.max_cost_usd} of AI credits (each model call is sized to what is left of it; the last one can still go over when a fallback model is billed too)${s.thread_id ? `, continuing thread ${s.thread_id} (once it is full the next fire moves the schedule on to a new thread that carries on from it, and the schedule then names that one)` : ', starting afresh and keeping no thread (get_agent_run reads each run by id)'}.`,
     `Prompt: ${JSON.stringify(s.prompt)}`,
   ];
   if (s.recent_fires.length)
@@ -132,7 +132,7 @@ const FIELDS = {
     .max(20)
     .optional()
     .describe(
-      'The AI-credit budget of each run, in USD, 0.25 to 20; default 2. No model call starts past it, but the last one can go over.',
+      'The AI-credit budget of each run, in USD, 0.25 to 20; default 2. Each model call is sized to what is left of it; the last one can still go over when a fallback model is billed too.',
     ),
   name: z.string().max(100).nullable().optional().describe('A label of your choosing.'),
   provider: z

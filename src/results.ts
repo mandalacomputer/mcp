@@ -329,7 +329,8 @@ export async function retainedCall(
     if (signal.aborted || error instanceof CancelledError)
       return refused(`Retained operation cancelled.${suffix}`);
     // A full retained quota is a refusal before anything was reserved, and it
-    // clears only by deleting or expiry, so the generic "may have committed"
+    // clears only by deleting or expiry (a failed capture's or a deleted
+    // object's charge within seconds), so the generic "may have committed"
     // sentence would send a model looking for a capture that never happened.
     const quota =
       error instanceof APIError && error.code === 'result_quota_exhausted'
@@ -506,8 +507,8 @@ export function retainedListingLine(
     `${count} retained ${noun}${count === 1 ? '' : 's'} on ${computer}, newest first.${shown} ` +
     `Computer quota: ${quotaLine(usage.computer)}${full(usage.computer) ? ' (FULL)' : ''}. ` +
     `Account quota: ${quotaLine(usage.account)}${full(usage.account) ? ' (FULL)' : ''}. ` +
-    'Artifacts and retained output share these quotas, and usage also counts captures in progress and deleted objects not yet cleaned up, which are not listed. ' +
-    `A full quota clears only as objects expire or are deleted (${tool}). ` +
+    'Artifacts and retained output share these quotas, and usage also counts captures in progress, and failed captures and publishes and deleted objects not yet cleaned up (usually a few seconds), which are not listed. ' +
+    `If one just failed or was just deleted, wait a few seconds and list again before deleting anything; otherwise a full quota clears only as objects expire or are deleted (${tool}). ` +
     "A row whose workspace_id differs from the computer's current workspace was recorded before a workspace move: nobody can read it, and only an account owner on an account-wide key can delete it."
   );
 }

@@ -415,7 +415,7 @@ export function codeAdvice(err: APIError): string | undefined {
     case 'SNAPSHOT_SCHEDULES_DISABLED_BY_POLICY':
       return 'the account\u2019s policy has turned snapshot schedules off (disable_snapshot_schedules), so no schedule was set. A snapshot taken by hand (create_snapshot) still works, and a schedule can still be removed. Do not retry and do not look for another route to the same thing: tell the user an owner of the account can change it in the dashboard, in Settings under Policies, unless support set it';
     case 'result_quota_exhausted':
-      return `the computer\u2019s or the account\u2019s retained quota is full (${err.reason === 'account_quota' ? 'the account\u2019s' : err.reason === 'computer_quota' ? 'the computer\u2019s' : 'which one is in reason'}). Nothing was captured, and retrying does not help: it clears only when retained objects expire or are deleted. Call list_artifacts and list_results to see what is held, and delete_artifact or delete_result what is no longer needed`;
+      return `the computer\u2019s or the account\u2019s retained quota is full (${err.reason === 'account_quota' ? 'the account\u2019s' : err.reason === 'computer_quota' ? 'the computer\u2019s' : 'which one is in reason'}). Nothing was captured. If a capture or publish has just failed, or an object was just deleted, it still counts for a few seconds and no listing shows it: wait a few seconds and send the same call again before deleting anything. Otherwise, or if it is refused again, retrying does not help: the quota clears only as retained objects expire or are deleted. Call list_artifacts and list_results to see what is held, and delete_artifact or delete_result what is no longer needed`;
     case 'result_capacity':
       // Nothing was stored, and it often clears by itself: the platform's
       // store or free space is full, too many captures or reads are in
@@ -876,12 +876,13 @@ export function agentRunAdvice(
 /**
  * A run on the account's AI credits refused because they cannot cover it.
  *
- * Not the model provider, not the plan and not the computer, and waiting does
- * not change it: the account's balance is what it is until a person tops it up
- * or a model key is configured. Said so a model reports it rather than retrying.
+ * Not the model provider and not the computer. Waiting does not change it, with
+ * one exception: just after a plan renewal the period's allowance is issued
+ * only once the renewal invoice is paid, and `GET /credits` shows a grant of 0
+ * until then. Said so a model reports it rather than retrying.
  */
 export function creditsExhaustedAdvice(topUp: string, tool: string): string {
-  return `this Mandala account's AI credits cannot cover the run — not the model provider, the plan or the computer. Waiting does not change it: a person can top up at ${topUp}, or configure their own model key. Say so and do not call ${tool} again until then`;
+  return `this Mandala account's AI credits cannot cover the run — not the model provider or the computer. Do not call ${tool} again straight away. Read get_credits first (it needs an account-wide key): on a paid plan (billing_mode subscription), a grant with granted_micros 0 means this period's allowance is still waiting for the renewal invoice to be paid, usually about an hour after the renewal, or longer if the card was declined. Tell the user that, and that they can wait, fix the payment, top up at ${topUp}, or configure their own model key. Otherwise waiting does not change it: a person can top up at ${topUp}, or configure their own model key`;
 }
 
 /**

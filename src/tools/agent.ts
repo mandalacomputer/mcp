@@ -47,14 +47,14 @@ const computerId = z
 const prompt = z.string().describe('The task, in plain language.');
 const nonblankModel = z.string().refine((v) => v.trim().length > 0, 'model must not be blank');
 
-/** A run on credits' admission budget. */
+/** A run on credits' budget. */
 const maxCostArg = z
   .number()
   .min(0.25)
   .max(20)
   .optional()
   .describe(
-    'The most this run may spend from credits, in USD, 0.25 to 20; the platform defaults to 2. No model call starts past it, but the last one can go over. A run that reaches it ends with stop max_cost.',
+    'The budget of this run from credits, in USD, 0.25 to 20; the platform defaults to 2. Each model call is sized to what is left of it, and one that does not fit is not sent; the last call can still go over when a fallback model is billed too. A run ends with stop max_cost when what is left does not cover the next call or a full answer.',
   );
 
 /** How many actions, told the way each payer needs it told. */
@@ -137,7 +137,7 @@ export const BYOK_BILLING =
   'Runs on the Anthropic or OpenAI key this server was configured with, and bills that key for every step.';
 /** Who pays for a run on AI credits. */
 export const FUNDED_BILLING =
-  "Runs on this account's Mandala AI credits, because no model key is configured: each model call reserves $0.25, or all that is left down to $0.02, and is charged for its usage, max_cost_usd caps what one run may start, and get_credits reads the balance.";
+  "Runs on this account's Mandala AI credits, because no model key is configured. The first model call needs about $0.03 available on claude-sonnet-5-5 or $0.06 on claude-opus-5-5 with a short prompt, more with a long one, or the run is refused. Each model call reserves its estimated input and longest answer, at least $0.25, or all that is left of the credits or of max_cost_usd when that is less; its answer is limited to what was reserved, and a call that does not fit is not sent. Each call is charged for its actual usage, max_cost_usd is the run's budget, and get_credits reads the balance.";
 
 /**
  * What a run on a model key takes, shared by run_agent and start_agent_run: the
