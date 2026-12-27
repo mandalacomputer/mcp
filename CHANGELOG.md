@@ -93,6 +93,37 @@ are wording changes, and they are behaviour changes in the way that matters.
   answer with a Content-Encoding other than identity, reaches the computer as a
   502 without the redirect's status or Location, and that the final URL must be
   called directly through a binding that covers it.
+- `run_agent` and `start_agent_run` are offered on AI credits from $0.03
+  available rather than $0.02, which no longer covers a first model call. The
+  tool text and README say what a first call needs: about $0.03 on
+  `claude-sonnet-5-5` or $0.06 on `claude-opus-5-5` with a short prompt, more
+  with a long one. They also say what each model call reserves: its estimated
+  input and longest answer, at least $0.25, or all that is left of the credits
+  or of `max_cost_usd` when that is less. The answer is limited to what was
+  reserved, and a call that does not fit is not sent.
+- A run refused because the account's AI credits cannot cover it no longer says
+  that waiting never helps. Just after a plan renewal the new allowance is
+  issued once the invoice is paid, and the answer, `get_credits` and the plugin
+  skill say how to recognise that (`granted_micros` 0) and what the user can do.
+- A capture or publish refused with `result_quota_exhausted` says to wait a few
+  seconds and send it again when a capture or publish has just failed or an
+  object was just deleted, because those still count for a few seconds and no
+  listing shows them. It used to say retrying does not help and to delete
+  retained objects. The tool descriptions, the listing summary and the README
+  say the same.
+- `get_retention` no longer says a snapshot you took by hand is never removed
+  automatically. The retention window never ages one out, but a pay-as-you-go
+  account whose balance has been used up for 30 days may, after a warning, have
+  its computers and all their snapshots deleted. It also says that moving to a
+  smaller paid plan applies the smaller window at once.
+- `max_cost_usd` is described as the budget each model call is sized to, and the
+  `max_cost` and `credits_exhausted` verdicts say the last text may be cut
+  short, and that a `max_cost` run with no steps may not have fit its prompt and
+  history.
+- `clone_computer` and `clone_snapshot` say that the copy does not take the
+  source's idle window, snapshot schedule, end time, browser proxy or egress
+  proxy, and that a memory fork therefore starts with its traffic going out
+  directly.
 
 ## [0.37.0] - 2026-12-23
 

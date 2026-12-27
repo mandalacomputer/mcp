@@ -135,6 +135,12 @@ describe('get_credits', () => {
     expect(textOf(result)).toContain('account-wide API key');
   });
 
+  it('says what a grant of 0 on a paid plan means', async () => {
+    const { client } = await open();
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'get_credits');
+    expect(tool?.description).toContain('granted_micros 0 on a paid plan means');
+  });
+
   it('refuses a page size past the platform maximum before any request', async () => {
     const { call } = await open();
     const before = platform.calls.length;
@@ -147,8 +153,8 @@ describe('deciding whether the account is funded', () => {
   it('is funded only when not frozen and a first model call can be reserved', async () => {
     for (const [credits, expected] of [
       [FUNDED_CREDITS, true],
-      [{ ...FUNDED_CREDITS, available_micros: 20_000 }, true],
-      [{ ...FUNDED_CREDITS, available_micros: 19_999 }, false],
+      [{ ...FUNDED_CREDITS, available_micros: 30_000 }, true],
+      [{ ...FUNDED_CREDITS, available_micros: 29_999 }, false],
       [{ ...FUNDED_CREDITS, available_micros: -1_000_000 }, false],
       [{ ...FUNDED_CREDITS, frozen: true }, false],
       [CREDITS, false],
@@ -297,6 +303,7 @@ describe('run_agent on credits', () => {
     const result = await call('run_agent', { prompt: 'go' });
     expect(result.isError).toBe(true);
     expect(textOf(result).startsWith(verdict)).toBe(true);
+    expect(textOf(result)).toContain('may be cut short');
     expect(textOf(result)).toContain('Cost: $1.52 of AI credits spent.');
   });
 
@@ -309,6 +316,8 @@ describe('run_agent on credits', () => {
     expect(said).toContain('Insufficient AI credits (HTTP 402)');
     expect(said).toContain('AI credits cannot cover the run');
     expect(said).toContain('https://api.test/billing');
+    expect(said).toContain('granted_micros 0');
+    expect(said).toContain('renewal invoice');
     expect(said).not.toContain('plan on this account');
     expect(said).not.toContain('billing_error');
   });
@@ -335,6 +344,8 @@ describe('run_agent on credits', () => {
     const said = textOf(result);
     expect(said).toContain("HTTP 402: this Mandala account's AI credits cannot cover the run");
     expect(said).toContain('https://api.test/billing');
+    expect(said).toContain('granted_micros 0');
+    expect(said).toContain('renewal invoice');
     expect(said).not.toContain('billing_error');
     expect(said).toContain('"cost_usd": 0');
   });

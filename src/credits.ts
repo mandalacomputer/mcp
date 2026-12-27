@@ -8,10 +8,12 @@ import * as P from './paths.js';
  *
  * Without a model key the platform runs an agent on the account's own Mandala
  * AI credits. It admits such a run only when the account is not frozen and has
- * at least $0.02 available for the first model call, and refuses it otherwise
- * with a 402 before anything runs. A tool a model can see is a tool it will try,
- * so `run_agent` is registered for a key-less session only when `GET /credits`
- * says that first call would be admitted — and not when the read fails, is
+ * enough available for the first model call (about $0.03 on claude-sonnet-5-5,
+ * the default, or $0.06 on claude-opus-5-5 with a short prompt, more with a
+ * long one), and refuses it otherwise with a 402 before anything runs. A tool a
+ * model can see is a tool it will try, so `run_agent` is registered for a
+ * key-less session only when `GET /credits` says a first call on the default
+ * model with a short prompt would be admitted — and not when the read fails, is
  * refused, or answers something this server cannot read. Failing closed costs a
  * session the tool; failing open costs it a tool that refuses every call.
  */
@@ -68,12 +70,15 @@ export const creditsSchema = z.object({
 export type Credits = z.infer<typeof creditsSchema>;
 
 /**
- * What a funded run needs available before its first model call: $0.02, in
- * micros. The platform reserves $0.25 per model call, or all that is left when
- * less, down to this, and refuses a run it cannot reserve for with a 402. Not
- * the smallest `max_cost_usd`, which is a separate number: $0.25.
+ * What must be available for a funded run to be offered: $0.03, in micros, the
+ * documented approximate cost of a first model call on the default model with a
+ * short prompt. The platform refuses with a 402 a run whose first call (its
+ * input and a short answer) the credit does not cover. That is about $0.06 on
+ * claude-opus-5-5, and more on either model with a long prompt, so a run can
+ * still be refused above this. Not the smallest `max_cost_usd`, which is a
+ * separate number: $0.25.
  */
-export const FUNDED_RUN_MINIMUM_MICROS = 20_000;
+export const FUNDED_RUN_MINIMUM_MICROS = 30_000;
 
 /**
  * How long the check may hold up a session's start. It runs before the
@@ -82,14 +87,14 @@ export const FUNDED_RUN_MINIMUM_MICROS = 20_000;
  */
 export const CREDITS_CHECK_TIMEOUT_MS = 5_000;
 
-/** Whether a credits record says a funded run would be admitted now. */
+/** Whether a credits record says a funded run is worth offering now. */
 export function fundedCredits(credits: Credits): boolean {
   return !credits.frozen && credits.available_micros >= FUNDED_RUN_MINIMUM_MICROS;
 }
 
 /**
- * Ask the platform, on this key, whether a run without a model key would be
- * admitted. `false` on any failure: a refusal (a workspace-scoped key is
+ * Ask the platform, on this key, whether a run without a model key is worth
+ * offering. `false` on any failure: a refusal (a workspace-scoped key is
  * refused this account-wide read), an error, a timeout, or a record that does
  * not parse.
  *

@@ -334,6 +334,19 @@ describe('start_agent_run', () => {
     expect(sent.body).toMatchObject({ prompt: 'go', max_cost_usd: 1.5 });
   });
 
+  it('describes what a run on credits reserves, on both tools that start one', async () => {
+    const { client } = await open({ funded: true });
+    const { tools } = await client.listTools();
+    for (const name of ['run_agent', 'start_agent_run']) {
+      const tool = tools.find((t) => t.name === name);
+      expect(tool?.description, name).toContain('estimated input and longest answer');
+      expect(tool?.description, name).toContain('$0.03 available on claude-sonnet-5-5');
+      expect(tool?.description, name).not.toContain('down to $0.02');
+      const props = tool?.inputSchema.properties as Record<string, { description?: string }>;
+      expect(props.max_cost_usd?.description, name).toContain('The budget of this run');
+    }
+  });
+
   it('refuses an argument it does not take', async () => {
     const { call } = await open({ modelKey: 'sk-ant-test' });
     expect((await call('start_agent_run', { prompt: 'go', store: false })).isError).toBe(true);
@@ -347,7 +360,9 @@ describe('start_agent_run', () => {
     const res = await call('start_agent_run', { prompt: 'go' });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toContain('AI credits cannot cover the run');
-    expect(textOf(res)).toContain('do not call start_agent_run again');
+    expect(textOf(res)).toContain('Do not call start_agent_run again');
+    expect(textOf(res)).toContain('granted_micros 0');
+    expect(textOf(res)).toContain('renewal invoice');
     expect(textOf(res)).toContain('/billing');
   });
 

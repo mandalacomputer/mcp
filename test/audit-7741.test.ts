@@ -102,6 +102,8 @@ describe('what each tool says', () => {
     ['create_computer', undefined, 'waiting, stopping or suspending does not help'],
     ['clone_computer', undefined, 'refused with 503 code host_full, which only deleting'],
     ['clone_snapshot', undefined, 'refused with 503 code host_full, which only deleting'],
+    ['clone_computer', undefined, 'browser_proxy and egress_proxy are all unset on the copy'],
+    ['clone_snapshot', undefined, 'browser_proxy and egress_proxy are all unset on it'],
   ])('%s %s: %s', async (tool, arg, says) => {
     expect(words(await surface(), tool, arg)).toContain(says);
   });

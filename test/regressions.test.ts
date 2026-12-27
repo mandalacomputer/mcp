@@ -3840,6 +3840,9 @@ describe('the tools our own prose tells a model to call', () => {
     'started_after_host_restart',
     'start_failed_after_host_restart',
     'seat_restored',
+    // OPL-7990: the field of get_credits' plan grant that reads 0 until a renewal
+    // is paid. A response field.
+    'granted_micros',
   ]);
 
   it('names only tools that exist', async () => {

@@ -281,13 +281,14 @@ const retentionLine = (v: Retention): string => {
     n(v.monthly) && `${n(v.monthly)} monthly`,
   ].filter(Boolean);
   if (!parts.length) {
-    return 'This plan grants no retained automatic history. Snapshots you take by hand are unaffected — they are never removed automatically.';
+    return 'This plan grants no retained automatic history. Snapshots you take by hand are unaffected — this window never ages them out.';
   }
   return (
     `Automatic snapshots are kept: ${parts.join(', ')}. ` +
     'That is the newest automatic snapshot in each of the last N periods THAT HAVE ONE — periods ' +
     'containing a capture, not periods on the calendar, cut in UTC. Snapshots you take by hand are ' +
-    'never aged out.'
+    'never aged out. On pay as you go, an account out of balance for 30 days may still, after a ' +
+    'warning, lose its computers and all their snapshots, those included.'
   );
 };
 
@@ -960,7 +961,7 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
     {
       title: 'Read how long automatic snapshots are kept',
       description:
-        "The plan's retention window — the other half of `snapshot_schedule`, which says when snapshots are taken and deliberately has no field for how long they survive. Read it before promising anyone that a backup will still be there, and before taking a snapshot you mean to keep. Takes no arguments: the window belongs to the ACCOUNT, not to a computer, though each computer keeps its own set under it. ONLY AUTOMATIC SNAPSHOTS ARE AGED OUT — one you took yourself with `create_snapshot` is never removed automatically, which is how you keep something past the window.",
+        "The plan's retention window — the other half of `snapshot_schedule`, which says when snapshots are taken and deliberately has no field for how long they survive. Read it before promising anyone that a backup will still be there, and before taking a snapshot you mean to keep. Takes no arguments: the window belongs to the ACCOUNT, not to a computer, though each computer keeps its own set under it. ONLY AUTOMATIC SNAPSHOTS ARE AGED OUT — one you took yourself with `create_snapshot` is never aged out by this window, which is how you keep something past it. That is not a promise that it is permanent: on pay as you go, an account whose balance has been used up for 30 days may, after a warning, have its computers and all their snapshots deleted, the ones taken by hand included. Moving to a smaller paid plan applies the smaller window at once: within about an hour the automatic snapshots outside it are deleted and cannot be recovered, so take a snapshot by hand of anything to keep before switching.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -993,7 +994,7 @@ export const registerSnapshots: Registrar = (server, session, opts) => {
     {
       title: 'Fork a snapshot into a new computer',
       description:
-        'Build a new computer from a snapshot, leaving the original untouched. This is the fork half of snapshot-and-fork, and the only thing that works on an orphaned snapshot. A MEMORY snapshot is resumed: the copy comes up running the captured session, and is given its own MAC, address, hostname, machine ID, SSH host keys and desktop password before its network comes up, so it runs beside its source; if that fails it is left stopped, and starting it cold-boots its disk. Pass memory: false to build it from the disk alone instead. A clone built from a DISK — a disk snapshot, memory: false, or a memory snapshot the platform did not resume — comes back building and ends its build STOPPED: start it with start_computer once the build finishes (wait_for_operation on its operation). A snapshot of a macOS computer is always a disk snapshot, and its clone ends its build stopped. Do not pass memory: true for it (refused with 422). A macOS snapshot taken on a macOS release the host no longer offers is refused with 409 code template_unavailable; nothing is created and retrying does not help. A memory snapshot of a computer that held SECRETS is resumed only with inherit_secrets: true, and then the copy HOLDS THE SAME CREDENTIALS as the computer it came from; without it the clone is built from the disk and this tool says so. A clone on a Mac needs a free place there (at most two macOS computers, stopped and suspended ones included) and as much free memory as its source has; when the Mac is full it is refused with 503 code host_full, which only deleting a macOS computer clears.',
+        'Build a new computer from a snapshot, leaving the original untouched. This is the fork half of snapshot-and-fork, and the only thing that works on an orphaned snapshot. A MEMORY snapshot is resumed: the copy comes up running the captured session, and is given its own MAC, address, hostname, machine ID, SSH host keys and desktop password before its network comes up, so it runs beside its source; if that fails it is left stopped, and starting it cold-boots its disk. Pass memory: false to build it from the disk alone instead. A clone built from a DISK — a disk snapshot, memory: false, or a memory snapshot the platform did not resume — comes back building and ends its build STOPPED: start it with start_computer once the build finishes (wait_for_operation on its operation). A snapshot of a macOS computer is always a disk snapshot, and its clone ends its build stopped. Do not pass memory: true for it (refused with 422). A macOS snapshot taken on a macOS release the host no longer offers is refused with 409 code template_unavailable; nothing is created and retrying does not help. A memory snapshot of a computer that held SECRETS is resumed only with inherit_secrets: true, and then the copy HOLDS THE SAME CREDENTIALS as the computer it came from; without it the clone is built from the disk and this tool says so. A clone on a Mac needs a free place there (at most two macOS computers, stopped and suspended ones included) and as much free memory as its source has; when the Mac is full it is refused with 503 code host_full, which only deleting a macOS computer clears. The new computer does not take the settings of the computer the snapshot was taken of, on a memory fork too: idle_suspend_min (a never-suspend 0 included), the snapshot schedule, the end time, browser_proxy and egress_proxy are all unset on it. No automatic snapshots are taken of it until you set a schedule with snapshot_schedule (not available on macOS computers). A memory fork starts running with its traffic going out directly: when that traffic must go through a proxy, pass memory: false, set the proxy with update_computer once it is built, and then start it.',
       inputSchema: {
         snapshot_id: z.string(),
         name: z.string().optional().describe('A name for the new computer.'),

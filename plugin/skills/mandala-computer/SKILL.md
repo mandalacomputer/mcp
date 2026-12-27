@@ -232,15 +232,19 @@ needs their own header rather than the operator's environment variable, and
   status for the model key (its billing, timeout or overloaded error), not the
   Mandala plan: tell the user to check that model-provider account, not to
   upgrade their plan.
-- On AI credits (no model key) the tool takes `max_cost_usd`, the most a run may
-  start spending, and the answer says what the run cost and what is left. A run
-  that ends `RAN OUT OF AI CREDITS` or `REACHED max_cost_usd` is unfinished, like
-  `RAN OUT OF STEPS`. A refusal saying the account's AI credits cannot cover the
-  run means a person has to top up (the answer names the page) or configure a
-  model key: say so, and do not run it again. A failure saying the platform's AI
-  service could not serve the run is not your credential or the computer,
-  whatever its status: try later, and send only what the completed steps left
-  undone.
+- On AI credits (no model key) the tool takes `max_cost_usd`, the run's budget,
+  and the answer says what the run cost and what is left. A run that ends
+  `RAN OUT OF AI CREDITS` or `REACHED max_cost_usd` is unfinished, like
+  `RAN OUT OF STEPS`, and its last text may be cut short. A refusal saying the
+  account's AI credits cannot cover the run: read `get_credits` before you
+  answer. On a paid plan, a `grant` with `granted_micros` 0 means this period's
+  allowance is still waiting for the renewal invoice to be paid, usually about
+  an hour after the renewal, or longer if the card was declined: the user can
+  wait, fix the payment, top up (the answer names the page) or configure a model
+  key. Otherwise a person has to top up or configure a model key. Say which, and
+  do not run it again until then. A failure saying the platform's AI service
+  could not serve the run is not your credential or the computer, whatever its
+  status: try later, and send only what the completed steps left undone.
 
 **A task too long to wait for: `start_agent_run`, then `get_agent_run`.**
 `run_agent` holds the call open for the whole run. When the client will not hold
@@ -468,7 +472,9 @@ application — stops being something you redo.
   and delete all fail on one. A row that vanishes without ever leaving
   `capturing` is a capture that failed. Only automatic snapshots age out —
   `get_retention` is the window, and one you took yourself with
-  `create_snapshot` is kept until somebody deletes it.
+  `create_snapshot` is never aged out by it. That is not a promise that it is
+  permanent: a pay-as-you-go account whose balance has been used up for 30 days
+  may, after a warning, have its computers and all their snapshots deleted.
 
 ## Refusals: which are worth a second try
 
