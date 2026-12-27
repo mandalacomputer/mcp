@@ -533,10 +533,15 @@ const POWER_DESCRIPTIONS: Record<string, string> = {
 /**
  * Everything that issues new desktop credentials, and so ends a desktop link.
  * Not only the computer's own lifecycle: the platform replaces them on every
- * computer of an account when someone on it loses access or authority.
+ * computer of an account when someone on it loses access or authority, or is
+ * held by required two-factor authentication.
  */
 const DESKTOP_LINK_ENDS =
-  'A link works until the platform issues new desktop credentials: when the computer restarts (restart_computer); when it is moved to another workspace (move_computer_to_workspace), which replaces its share credentials too; when anyone on the account is removed or demoted (both links, on every computer of the account); when a seat is suspended (on every computer of the account: both links when a member or owner loses their seat, only the watch-only view and embed link when only viewers do); when an account owner transferred during an MFA reset has their seat suspended (both links, on every computer of the account); when the platform rotates credentials it found leaked; and when the account is suspended. A stop and a start leave it working. For a current link, call get_desktop_url again.';
+  'A link works until the platform issues new desktop credentials: when the computer restarts (restart_computer); when it is moved to another workspace (move_computer_to_workspace), which replaces its share credentials too; when anyone on the account is removed or demoted (both links, on every computer of the account); when a seat is suspended (on every computer of the account: both links when a member or owner loses their seat, only the watch-only view and embed link when only viewers do); when an account owner transferred during an MFA reset has their seat suspended (both links, on every computer of the account); when required two-factor authentication is turned on for the account while anyone on it has not set it up, or when someone on an account that requires it turns theirs off or has it removed (both links, on every computer of the account); when the platform rotates credentials it found leaked; and when the account is suspended. A stop and a start leave it working. For a current link, call get_desktop_url again.';
+
+/** How many people can have a desktop open at once. Not true of a macOS computer. */
+const DESKTOP_LINK_LIMITS =
+  "At most 16 desktop connections can be open to one computer at once, and at most 12 of them may be watch-only (the view and embed links) or through a share link. Across all of the owning account's computers on the same server the limits are 48 and 40, and a busy server can allow fewer. A connection past a limit is refused (409), and retrying does not help until an open one closes, so do not put one link in front of a larger audience.";
 
 /**
  * A suspend refusal says whether saving began, and the model needs to hear
@@ -1961,7 +1966,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
     'get_desktop_url',
     {
       title: 'Get a link to watch the desktop',
-      description: `A URL that opens this computer's live desktop in a browser. Watch-only by default. These are credentials in a link: anyone holding one has that desktop. ${DESKTOP_LINK_ENDS}`,
+      description: `A URL that opens this computer's live desktop in a browser. Watch-only by default. These are credentials in a link: anyone holding one has that desktop. ${DESKTOP_LINK_ENDS} ${DESKTOP_LINK_LIMITS} These limits do not apply to a macOS computer.`,
       inputSchema: {
         ...idArg,
         control: z
@@ -2096,6 +2101,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
           ? said(
               'Full control — keyboard and pointer. Treat this link as a password for that ' +
                 `desktop. ${DESKTOP_LINK_ENDS} A restart is what revokes one that has leaked.\n\n` +
+                (mac ? '' : `${DESKTOP_LINK_LIMITS}\n\n`) +
                 (mac
                   ? 'This is a macOS computer: read_clipboard, write_clipboard and paste_text are ' +
                     'refused there, and no restart changes that. Enter text with type_text (ASCII ' +
@@ -2127,7 +2133,8 @@ export const registerComputers: Registrar = (server, session, opts) => {
                 "platform's own clipboard answer for a watch-only link is therefore always no, " +
                 'whatever the computer itself can do: it describes the socket you were handed rather ' +
                 'than the machine, so ask with control: true before concluding anything about the ' +
-                'computer.',
+                'computer.' +
+                (mac ? '' : `\n\n${DESKTOP_LINK_LIMITS}`),
               links,
             );
       }),

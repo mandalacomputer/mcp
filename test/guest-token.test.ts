@@ -32,6 +32,7 @@ describe('the guest-token tools', () => {
     expect(text).toContain('Guest tokens are ON for vm-7');
     expect(text).toContain(GUEST_TOKEN_SETTING.token_url);
     expect(text).toContain('2 unexpired guest tokens');
+    expect(text).toContain('If this computer runs macOS, this setting has no effect');
   });
 
   it('turning it off sends enabled: false and says how many tokens were revoked', async () => {
@@ -46,6 +47,7 @@ describe('the guest-token tools', () => {
     const text = textOf(res);
     expect(text).toContain('Guest tokens are OFF for vm-7');
     expect(text).toContain('2 tokens were revoked');
+    expect(text).toContain('or times out on a macOS computer');
   });
 
   it('turning it on sends enabled: true', async () => {
@@ -55,7 +57,8 @@ describe('the guest-token tools', () => {
     expect(res.isError).toBeFalsy();
     const sent = platform.calls.filter((c) => c.method === 'PUT');
     expect(sent.map((c) => c.body)).toEqual([{ enabled: true }]);
-    expect(textOf(res)).toContain('may fetch guest tokens again');
+    expect(textOf(res)).toContain('may fetch guest tokens again, unless it runs macOS');
+    expect(textOf(res)).toContain('If this computer runs macOS, this setting has no effect');
   });
 
   it('the set tool says turning it off revokes every token, and is owners only', async () => {

@@ -171,24 +171,27 @@ describe('the webhooks CRUD', () => {
   it.each([
     [
       'creator_removed',
-      /person who created it was removed from the account, left it, or was made a viewer/,
+      /person who created it, last changed its url, or last turned it back on was removed from the account, left it, or was made a viewer/,
     ],
-    ['key_revoked', /API key that created it was revoked as leaked/],
+    [
+      'key_revoked',
+      /API key it was created, retargeted or last re-enabled through was revoked as leaked/,
+    ],
     [
       'session_revoked',
       /dashboard session it was created, retargeted or re-enabled from was signed out as leaked/,
     ],
     [
       'key_revoked',
-      /connected app \(OAuth\) it was made through had its access revoked after its refresh token was reused/,
+      /connected app \(OAuth\) it was created, retargeted or last re-enabled through had its access ended, after its refresh token was reused or because it was disconnected as leaked/,
     ],
     [
       'pre_verification',
-      /before its creator's email address was verified, and the first proof of that address turned it off/,
+      /by a person whose email address was not yet verified, and the first proof of that address turned it off/,
     ],
     [
       'reset_unproven_identity',
-      /reset disconnected a GitHub or Google sign-in whose email was never confirmed/,
+      /person who created, retargeted or last re-enabled it reset their password and the reset disconnected a GitHub or Google sign-in whose email was never confirmed/,
     ],
   ])('explains a %s disable and who may re-enable it', async (reason, cause) => {
     const text = await over(

@@ -294,7 +294,30 @@ describe('the SSH tools over answers they cannot trust', () => {
     expect(text).toContain("Only 200 of the account's 205 keys are on this computer");
     expect(text).toContain('connecting with any of the rest is refused');
     expect(text).not.toContain('can log in');
+    expect(text).toContain('at most 200');
+    expect(text).toContain('two-factor authentication');
   });
+
+  // Fewer than 200 on the computer means the limit is not why one was left out.
+  it.each([
+    [3, 2, "Only 2 of the account's 3 keys are on this computer"],
+    [2, 1, "Only 1 of the account's 2 keys is on this computer"],
+    [1, 0, "None of the account's 1 keys"],
+  ])(
+    'blames required two-factor authentication, not the limit, for %i keys with %i delivered',
+    async (key_count, keys_pushed, says) => {
+      const text = textOf(
+        await over({ ...SSH_SETTING, key_count, keys_pushed }, 200, 'get_computer_ssh', {
+          computer_id: 'vm-1',
+        }),
+      );
+      const sentence = text.split('\n')[0];
+      expect(sentence).toContain(says);
+      expect(sentence).toContain('have not set up the two-factor authentication');
+      expect(sentence).not.toContain('200');
+      expect(sentence).not.toContain('joined most recently');
+    },
+  );
 
   it('refuses a setting it cannot read, or one that contradicts the request', async () => {
     for (const body of [

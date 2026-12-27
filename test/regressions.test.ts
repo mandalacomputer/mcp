@@ -3822,6 +3822,24 @@ describe('the tools our own prose tells a model to call', () => {
     'secrets_bound',
     'host_full',
     'kept_computers',
+    // OPL-7989: the halves of the `object.verb` actions list_audit_log names,
+    // such as computer.stopped_no_plan. Values of an entry's action.
+    'two_factor',
+    'desktop_credentials',
+    'signed_in',
+    'switched_in',
+    'suspended_over_plan',
+    'stopped_over_plan',
+    'stopped_no_plan',
+    'suspended_out_of_credit',
+    'deleted_out_of_credit',
+    'deletion_warned',
+    'suspended_trial_ended',
+    'stopped_trial_ended',
+    'deleted_trial_ended',
+    'started_after_host_restart',
+    'start_failed_after_host_restart',
+    'seat_restored',
   ]);
 
   it('names only tools that exist', async () => {

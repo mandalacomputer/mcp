@@ -42,6 +42,57 @@ are wording changes, and they are behaviour changes in the way that matters.
 - `get_account` says an account's Mac holds at most two computers, stopped and
   suspended ones included, and that `remaining.kept_computers` does not take
   that limit into account.
+- `get_computer_ssh` and `set_computer_ssh` name the right reason when some
+  keys are not on the computer. While an account requires two-factor
+  authentication, the keys of a person who has not set it up are left out until
+  they do. The tools blamed the limit of 200 keys per computer instead,
+  whatever the number of keys. The `set_computer_ssh` description names this
+  exclusion too.
+- `get_guest_token_setting`, `set_guest_token_setting` and the README say that
+  guest tokens do not work on a macOS computer: nothing answers the token
+  address there, and the setting has no effect even though it reads as on. The
+  answers used to say programs on it may fetch one.
+- `remove_ssh_key`, `get_guest_token_setting`, `set_guest_token_setting` and
+  the README say that removing an SSH key ends the guest tokens of every
+  computer the key could log in to, and that none is issued there for ten
+  minutes after.
+- `get_desktop_url` and the README say that both desktop links on every
+  computer of the account also stop working when required two-factor
+  authentication is turned on while someone on the account has not set it up,
+  and when someone on an account that requires it turns theirs off or has it
+  removed.
+- `get_desktop_url` and the README say how many desktop connections can be open
+  at once: 16 to a computer, 12 of them watch-only or shared, and 48 and 40
+  across the account's computers on one server. macOS computers have no such
+  limit.
+- `list_audit_log` describes the gap reasons `row-limit-sign-ins` and
+  `row-limit-switches`, and the order in which entries are removed when an
+  account passes its row ceiling: refused entries, then sign-ins and account
+  switches, then any other entry.
+- `list_audit_log` says that `target` is the account's own id for most entries
+  about the whole account, and null only when an entry names no one thing. It
+  said null for every whole-account entry.
+- `list_audit_log` and the README say that the log also holds password and
+  two-factor changes, SSH keys, reissued desktop credentials and what the
+  platform did on its own (computers stopped, suspended or deleted over plan,
+  with no plan, out of credit or after a trial, seats suspended, webhooks
+  turned off), name those actions, and say when the address is null.
+- `get_webhook`, `list_webhooks` and `update_webhook` no longer blame only the
+  creator, or the key that created it, for a webhook the platform disabled.
+  `creator_removed`, `pre_verification` and `reset_unproven_identity` also
+  cover the person who last changed its url or turned it back on. `key_revoked`
+  also covers the API key or connected app that did so, and a connected app
+  that was disconnected as leaked.
+- `list_webhook_deliveries` and the answer for a dropped test say that a
+  delivery cursor beginning `test:` (a test delivery) or `body:` (an event that
+  carried no cursor) is not a stream position and must not be passed as
+  `since`.
+- `create_credential_gateway_binding` says an account on pay as you go can make
+  a binding too, not only one with a paid plan or a trial.
+- `create_credential_gateway_binding` says that a provider redirect, or an
+  answer with a Content-Encoding other than identity, reaches the computer as a
+  502 without the redirect's status or Location, and that the final URL must be
+  called directly through a binding that covers it.
 
 ## [0.37.0] - 2026-12-23
 

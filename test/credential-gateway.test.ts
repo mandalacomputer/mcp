@@ -65,6 +65,7 @@ describe('credential gateway tools', () => {
     );
     expect(text).toContain('The secret never reaches the computer.');
     expect(text).toContain('10 minutes per call');
+    expect(text).toContain('A provider redirect (any 3xx) also comes back as a 502');
     expect(text).not.toContain('ANTHROPIC_BASE_URL');
     await close();
   });
