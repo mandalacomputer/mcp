@@ -525,7 +525,7 @@ const POWER_DESCRIPTIONS: Record<string, string> = {
     "Boot a computer, or resume a suspended one — a resume restores the saved session, same processes and windows, in about a second. A resumed guest's clock is set to the current time within a few seconds, best effort through its guest agent (one whose agent does not answer keeps the old time until NTP corrects it), and the desktop panel's clock can show the old time for up to a minute after that.",
   stop: 'Shut a computer down: the guest is asked, and given up to 45 seconds to do it; a guest still up after that is forced off by the platform, so a stop that has asked the guest ends stopped and can take about 83 seconds to answer. If another operation (a screenshot or a capture, for example) is still holding the computer about 10 seconds after the stop began, the guest is never asked and the stop is refused with 409 reason contention: nothing was stopped and the computer is still running, so send it again shortly, or use `force` to power it off. Configure the MCP caller to allow at least 95 seconds; caller cancellation is still honored. On a suspended computer this discards the saved session, and the next start is a fresh boot. The disk is kept. `force` skips the asking and the 45-second wait and pulls the power at once, and is not refused that way.',
   suspend:
-    "Write the guest's RAM to disk and give the host its memory back. A pause, not a stop: start_computer resumes the same session. A computer that holds secrets suspends only on a host that seals saved sessions (its memory is encrypted on the way to disk); elsewhere, and while its secrets are still being delivered, it is refused with 409. Only a 409 with reason contention clears by waiting; reason unsupported clears only with a stop and a start (or support repairing the host), and a 409 with no reason is unclassified — the guest did not say whether its secrets reached the boot it is running — so do not loop on either. After a change to its secret bindings that dropped a secret or moved one to another revision while it ran, it cannot be suspended until it restarts, since its memory may still hold the old value. A 503 can also mean the host lacks the disk space to save this computer's memory right now. On a macOS computer that is a 507 with code insufficient_storage: nothing was paused or saved and it is still running, so try later with a new idempotency_key (or none), or stop it if ending its session is acceptable. A refusal (400, 409 or 503) that says suspend_outcome: not_started means this attempt was refused before it began pausing or saving, so the same call can be sent again with the same idempotency_key; it says nothing about the computer's current state, which may be stopped or still paused from an earlier attempt (for example held for disk-space recovery, where stop_computer discards the paused session), so read get_computer for it. A refusal WITHOUT it may already have saved the session: call get_computer before any other lifecycle action, because stop_computer discards a saved session.",
+    "Write the guest's RAM to disk and give the host its memory back. A pause, not a stop: start_computer resumes the same session. A Linux computer that holds secrets suspends only on a host that seals saved sessions (its memory is encrypted on the way to disk); elsewhere, and while its secrets are still being delivered, it is refused with 409. Only a 409 with reason contention clears by waiting. On Linux, reason unsupported clears only with a stop and a start (or support repairing the host), and a 409 with no reason is unclassified — the guest did not say whether its secrets reached the boot it is running — so do not loop on either. After a change to its secret bindings that dropped a secret or moved one to another revision while it ran, it cannot be suspended until it restarts, since its memory may still hold the old value. A macOS computer with any secret bound cannot be suspended at all: 409 with code secrets_bound and reason unsupported, and a stop and a start does not change that while a secret is bound. Use stop_computer instead if ending its session is acceptable, or remove every binding (set_computer_secrets with secrets: []) and then stop and start it, which also ends the session; one whose binding was removed or renamed while it ran is refused the same way until it boots again. A 503 can also mean the host lacks the disk space to save this computer's memory right now. On a macOS computer that is a 507 with code insufficient_storage: nothing was paused or saved and it is still running, so try later with a new idempotency_key (or none), or stop it if ending its session is acceptable. A macOS computer can also answer 503 with code suspend_failed and suspend_outcome: not_started when the guest or the service that runs it did not answer: nothing was paused or saved and it is still running, so try later with a new idempotency_key (or none). A refusal (400, 409 or 503) that says suspend_outcome: not_started means this attempt was refused before it began pausing or saving, so the same call can be sent again, with the same idempotency_key unless it is one of those two macOS refusals (507 insufficient_storage, 503 suspend_failed) or names an operation_id, which spend the key; it says nothing about the computer's current state, which may be stopped or still paused from an earlier attempt (for example held for disk-space recovery, where stop_computer discards the paused session), so read get_computer for it. A refusal WITHOUT it may already have saved the session: call get_computer before any other lifecycle action, because stop_computer discards a saved session.",
   restart:
     'Reset the computer, like the reset button — not a fresh boot, so a change that needs a new machine shape (a resize) needs a stop and a start instead. A suspended computer is refused with 409: start it to resume, or stop it to discard the session. A stopped computer with no secrets bound is started instead; one with secrets bound is refused with 409 while stopped (start it, which delivers them) or while its secrets are being delivered, on macOS always, running or stopped (reason unsupported: use stop_computer then start_computer, which delivers them), and otherwise gets its secrets again as it comes back up, a few seconds after it reads running: wait_for_computer with until="guest" waits for them where the platform reports that redelivery, and where it does not, a command run in those seconds can see them unset. A restart issues new desktop credentials and closes open desktop connections, so a get_desktop_url link from before it stops working.',
 };
@@ -557,28 +557,47 @@ function withSuspendOutcome(result: CallToolResult, err: unknown): CallToolResul
 }
 
 /**
- * A Mac without the disk space to save the session, or `undefined` for any
- * other failure. Its own answer rather than {@link keyedFailure}'s: that one
- * calls a 5xx an unknown outcome, and this is a refusal made before anything
- * was paused, whose key is spent.
+ * A suspend refused before anything was paused or saved, whose key is spent all
+ * the same, or `undefined` for any other failure: a Mac without the disk space
+ * to save the session, a Mac whose guest did not answer, and any other
+ * `not_started` 503 that names an operation. Its own answer rather than
+ * {@link keyedFailure}'s: that one calls a 5xx an unknown outcome, and
+ * {@link withSuspendOutcome} would offer the same key again.
+ *
+ * A `suspend_failed` without `suspend_outcome: not_started` is not one of them:
+ * its outcome is unknown.
  */
-function suspendLacksDisk(err: unknown): CallToolResult | undefined {
-  if (!(err instanceof APIError) || err.status !== 507 || err.code !== 'insufficient_storage')
-    return undefined;
-  const result = failed(err);
+function suspendRefusedKeySpent(err: unknown): CallToolResult | undefined {
+  if (!(err instanceof APIError)) return undefined;
+  let note: string;
+  let advice: string | undefined;
+  if (err.status === 507 && err.code === 'insufficient_storage') {
+    note =
+      'Nothing was paused or saved and the computer is still running: its Mac lacks the disk space to save the session right now. Try later with a new idempotency_key (or none), or stop_computer if ending the session is acceptable.';
+  } else if (err.status === 503 && suspendNotStarted(err)) {
+    if (err.code === 'suspend_failed') {
+      note =
+        'Nothing was paused or saved and the computer is still running: the guest, or the service that runs it, did not answer. This refusal spent its idempotency_key. Try later with a new idempotency_key (or none), or stop_computer if ending the session is acceptable.';
+    } else if (operationIdOf(err.body)) {
+      note =
+        'This suspend attempt was refused before it began pausing or saving, but its idempotency_key is spent: send it again later with a new idempotency_key (or none). Call get_computer for its state first.';
+    } else return undefined;
+    // In place of a 503's read-the-state-first sentence, which says the change
+    // may have happened.
+    advice = 'this suspend did not begin';
+  } else return undefined;
+  const result = failed(err, true, advice);
   const [first, ...rest] = result.content;
   if (first?.type !== 'text') return result;
-  const note =
-    'Nothing was paused or saved and the computer is still running: its Mac lacks the disk space to save the session right now. Try later with a new idempotency_key (or none), or stop_computer if ending the session is acceptable.';
   return { ...result, content: [{ ...first, text: `${first.text}\n\n${note}` }, ...rest] };
 }
 
 /**
- * The key on suspend_computer: the shared rule, and the one 5xx it is wrong
- * for. See {@link suspendLacksDisk}.
+ * The key on suspend_computer: the shared rule, and the two 5xx it is wrong
+ * for. See {@link suspendRefusedKeySpent}.
  */
 const suspendIdempotencyKeyArg = idempotencyKeyArg.describe(
-  `${idempotencyKeyArg.description} One exception: after a 507 with code insufficient_storage nothing was paused or saved and the key is spent, so send the call later with a new key, or none.`,
+  `${idempotencyKeyArg.description} Two exceptions, both on a macOS computer: after a 507 with code insufficient_storage, or a 503 with code suspend_failed and suspend_outcome: not_started, nothing was paused or saved and the key is spent, so send the call later with a new key, or none.`,
 );
 
 export const registerComputers: Registrar = (server, session, opts) => {
@@ -929,8 +948,8 @@ export const registerComputers: Registrar = (server, session, opts) => {
           headers: idempotencyHeaders(key),
         });
       } catch (err) {
-        const lacksDisk = action === 'suspend' ? suspendLacksDisk(err) : undefined;
-        if (lacksDisk) return lacksDisk;
+        const refusal = action === 'suspend' ? suspendRefusedKeySpent(err) : undefined;
+        if (refusal) return refusal;
         const result = keyedFailure(err, `${action}_computer`, action, key);
         return action === 'suspend' ? withSuspendOutcome(result, err) : result;
       }
@@ -1045,7 +1064,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
     {
       title: 'Rename or resize a computer',
       description:
-        "Change a computer's name, its size, its idle window, its browser proxy, its egress proxy, or its end time. The platform refuses these in combination on purpose — a resize needs the computer stopped and the others do not, so one request cannot honour both without applying half of it. A SUSPENDED computer counts as stopped for a resize, and its saved desktop cannot survive one: the vCPU count and the memory size are part of the saved state, so it is discarded and the next start is a cold boot. Resume it and finish what is open before resizing, or say so before you do it.",
+        "Change a computer's name, its size, its idle window, its browser proxy, its egress proxy, or its end time. Not available on a macOS computer, which refuses every one of these changes, a rename included, running or stopped (409, reason unsupported_on_macos); retrying does not clear it. The platform refuses these in combination on purpose — a resize needs the computer stopped and the others do not, so one request cannot honour both without applying half of it. A SUSPENDED computer counts as stopped for a resize, and its saved desktop cannot survive one: the vCPU count and the memory size are part of the saved state, so it is discarded and the next start is a cold boot. Resume it and finish what is open before resizing, or say so before you do it.",
       inputSchema: {
         ...idArg,
         name: z.string().optional(),
@@ -2131,7 +2150,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
     {
       title: 'Create a computer',
       description:
-        "Build a new cloud desktop and select it for this session. Creating a computer consumes storage; running it consumes running capacity on this account. Continue an image preparation refusal only as its result instructs, retaining all original create arguments, including template, and adding the returned preparation token as an argument. This token is not a create idempotency key. Stop after success; never automatically replay after a lost or ambiguous response without the idempotency_key that response names — with it, the same call answers the first one's result instead of building a second computer." +
+        'Build a new cloud desktop and select it for this session. Creating a computer consumes storage; running it consumes running capacity on this account. Continue an image preparation refusal only as its result instructs, retaining all original create arguments, including template, and adding the returned preparation token as an argument. This token is not a create idempotency key. Stop after success; never automatically replay after a lost or ambiguous response without the idempotency_key that response names — with it, the same call answers the first one\'s result instead of building a second computer. A macOS computer is made on the one Mac assigned to the account, which holds at most two, counting stopped, suspended and building ones, and keeps each one\'s memory aside until it is deleted. When a create from a macOS template is refused with 503 code host_full, or with a message that begins "No hypervisor can take a new computer right now" or "No hypervisor has room for that computer right now", check list_computers before sending it again: if the Mac is full, waiting, stopping or suspending does not help. Ask the user which macOS computer to delete, or, with fewer than two, ask for less ram_mb.' +
         createScopeDefault,
       inputSchema: {
         name: z.string().optional().describe('A label. The platform picks one if you do not.'),
@@ -2351,7 +2370,7 @@ export const registerComputers: Registrar = (server, session, opts) => {
     {
       title: 'Clone a computer',
       description:
-        'Copy a computer\'s current disk to a new computer — the fork half of snapshot-and-fork. The source is untouched and must be stopped or suspended: a running source is refused with 409. A macOS source must be stopped with no saved session: a suspended one is refused with 409 reason unsupported, so stop it (which discards the session) or resume it and then stop it. The answer arrives as soon as the copy exists, reading status "building" while its disk is copied — wait for that to finish before starting it. The copy keeps the source\'s size and resolution (its disk carries a desktop laid out at that size), lands stopped, and has no secrets bound.',
+        'Copy a computer\'s current disk to a new computer — the fork half of snapshot-and-fork. The source is untouched and must be stopped or suspended: a running source is refused with 409. A macOS source must be stopped with no saved session: a suspended one is refused with 409 reason unsupported, so stop it (which discards the session) or resume it and then stop it. The answer arrives as soon as the copy exists, reading status "building" while its disk is copied — wait for that to finish before starting it. The copy keeps the source\'s size and resolution (its disk carries a desktop laid out at that size), lands stopped, and has no secrets bound. A clone on a Mac needs a free place there (at most two macOS computers, stopped and suspended ones included) and as much free memory as its source has; when the Mac is full it is refused with 503 code host_full, which only deleting a macOS computer clears.',
       inputSchema: {
         ...idArg,
         name: z.string().optional().describe('A name for the copy.'),

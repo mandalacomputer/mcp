@@ -567,5 +567,8 @@ describe('kept template builds in the disk pool', () => {
       'capabilities.windows: this account may create Windows computers, granted per account by an administrator, and no plan includes it',
     );
     expect(tool?.description).not.toContain('the plan permits Windows');
+    expect(tool?.description).toContain(
+      'holds at most two computers, stopped and suspended ones included, which remaining.kept_computers does not take into account',
+    );
   });
 });

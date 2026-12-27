@@ -7,6 +7,7 @@ import {
   idempotencyAdvice,
   isTransientForPoll,
   keyedOutcomeUnknown,
+  macFull,
   platformAnsweredFailure,
   resendAfterSpentKey,
   resendUnseenByRead,
@@ -103,6 +104,16 @@ export const buildIdempotencyKeyArg = keyArg.describe(
 const UNSENT_REFUSAL_ADVICE =
   'the platform could not carry this out right now; see below for how to resend it';
 
+/** What makes room on a full Mac, by the tool it refused. See {@link macFull}. */
+const MAC_FULL_NEXT_STEP: Record<string, string> = {
+  create_computer:
+    'Tell the user, and ask which macOS computer to delete (list_computers shows them), or, when there are fewer than two and memory is what is short, ask for less ram_mb.',
+  clone_computer:
+    "Tell the user, and ask whether another macOS computer can be deleted, never the one being cloned. The source's own memory counts too, so one that has more than half of the memory the Mac gives to computers cannot be cloned even when it is the only one there.",
+  clone_snapshot:
+    'Tell the user, and ask which macOS computer to delete, without delete_snapshots, which would delete its snapshots too.',
+};
+
 /**
  * The answer to a lifecycle tool call that failed, with what its key means.
  *
@@ -147,8 +158,10 @@ export function keyedFailure(
   // A free trial's refusal says itself that nothing happened and when to send
   // it again, so it keeps its own sentence (OPL-6134).
   const trial = trialUnavailable(err);
+  // So does a full Mac, whose refusal no resend clears.
+  const makeRoom = macFull(err) ? MAC_FULL_NEXT_STEP[tool] : undefined;
   const result =
-    unsentRefusal && !trial && unavailableAdvice(err as APIError) !== undefined
+    unsentRefusal && !trial && !makeRoom && unavailableAdvice(err as APIError) !== undefined
       ? failed(err, advice === undefined, UNSENT_REFUSAL_ADVICE)
       : failed(err, advice === undefined);
   const [first, ...rest] = result.content;
@@ -159,6 +172,8 @@ export function keyedFailure(
     text += `\n\nTo retry without risking a second ${what}, call ${tool} again with idempotency_key "${key}".`;
   } else if (unsentRefusal && trial) {
     text += `\n\nNothing was sent, so idempotency_key "${key}" was released: if you call ${tool} again, send the SAME idempotency_key.`;
+  } else if (unsentRefusal && makeRoom) {
+    text += `\n\n${makeRoom} Never delete one without the user's word. Only then call ${tool} again; idempotency_key "${key}" was released, so it can be used again.`;
   } else if (unsentRefusal) {
     text +=
       `\n\nThe platform answered this itself and named no operation, so nothing may have been done: an answer like this is usually a refusal given before the call was sent anywhere, which releases idempotency_key "${key}". ` +

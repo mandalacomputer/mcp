@@ -1228,7 +1228,8 @@ const REPEATABLE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
  * documents sending the same text again as safe either way. Nor a window
  * action the host was too busy to send ({@link windowActionBusy}), which never
  * reached the computer, nor a build refused for want of a verified builder
- * ({@link buildStoreNotEncrypted}), which sent nothing.
+ * ({@link buildStoreNotEncrypted}), which sent nothing, nor a create or clone
+ * refused because the account's Mac is full ({@link macFull}).
  */
 export function outcomeUnknownOn503(err: unknown): boolean {
   return (
@@ -1237,6 +1238,7 @@ export function outcomeUnknownOn503(err: unknown): boolean {
     !clipboardWriteBusy(err) &&
     !windowActionBusy(err) &&
     !buildStoreNotEncrypted(err) &&
+    !macFull(err) &&
     !(err.method && REPEATABLE_METHODS.has(err.method))
   );
 }
@@ -1258,6 +1260,27 @@ export function buildStoreNotEncrypted(err: unknown): boolean {
     typeof err.body.error === 'string'
   );
 }
+
+/**
+ * Whether this is a create or clone refused because the account's Mac is full:
+ * a `503` whose body carries `code: "host_full"` beside a string `error` and
+ * names no operation. Nothing was created, and it does not clear by waiting, so
+ * {@link isTransient} says no to it.
+ */
+export function macFull(err: unknown): boolean {
+  if (!(err instanceof UnavailableError) || err.status !== 503) return false;
+  const body = err.body;
+  return (
+    record(body) &&
+    body.code === 'host_full' &&
+    typeof body.error === 'string' &&
+    (body.operation_id === undefined || body.operation_id === null)
+  );
+}
+
+/** What a full Mac means, for {@link macFull}. */
+export const MAC_FULL_ADVICE =
+  "the account's Mac is full. NOTHING WAS CREATED. It holds at most two macOS computers, counting stopped, suspended and building ones, and keeps each one's memory aside until that computer is deleted. Sending this again answers the same, and waiting, stopping or suspending a computer does not help. Do not retry in a loop";
 
 /**
  * Whether this is the platform refusing to start an agent run while it updates
@@ -1384,15 +1407,17 @@ export function rateLimitAdvice(err: RateLimitError): string | undefined {
  * whose body carries `suspend_outcome: "not_started"` at the top level.
  *
  * The platform adds it to a suspend's `400`, `409` or `503` when this attempt
- * was refused before it began pausing or saving, so the same keyed call can be
- * sent again. It says nothing about the computer's current state: it may be
- * stopped, or still paused from an earlier attempt (for example held for
- * disk-space recovery, where a stop discards the paused session), so read the
- * computer for that. Its ABSENCE on a suspend refusal is the
- * other half of the answer: a session may already have been saved, so read the
- * computer before any other lifecycle action — a stop discards a saved session.
- * {@link isTransient} is not changed by it: whether to send it again is the
- * caller's decision, as with {@link trialUnavailable}.
+ * was refused before it began pausing or saving, so the call can be sent
+ * again: under the same key, except after a macOS computer's `503` with code
+ * `suspend_failed`, or any `5xx` that names an `operation_id`, whose key is
+ * spent and which needs a new key or none. It says nothing about the
+ * computer's current state: it may be stopped, or still paused from an earlier
+ * attempt (for example held for disk-space recovery, where a stop discards the
+ * paused session), so read the computer for that. Its ABSENCE on a suspend
+ * refusal is the other half of the answer: a session may already have been
+ * saved, so read the computer before any other lifecycle action — a stop
+ * discards a saved session. {@link isTransient} is not changed by it: whether
+ * to send it again is the caller's decision, as with {@link trialUnavailable}.
  */
 export function suspendNotStarted(err: unknown): err is APIError {
   return (
@@ -2124,8 +2149,9 @@ export function isTransient(err: unknown): boolean {
   // So is a clipboard write the guest agent was too busy to answer: the
   // platform documents resending the same text as safe (clipboardWriteBusy).
   // A build refused for want of a verified builder sent nothing, but does not
-  // clear in a moment: a known outcome, not an immediate resend.
-  if (buildStoreNotEncrypted(err)) return false;
+  // clear in a moment: a known outcome, not an immediate resend. Nor does a
+  // create or clone on a full Mac, which clears only when a computer is deleted.
+  if (buildStoreNotEncrypted(err) || macFull(err)) return false;
   if (err instanceof UnavailableError) return !outcomeUnknownOn503(err);
   // The platform's own word, ahead of the types below, because it is the more
   // specific answer and it is the one that tells the 409 that never clears from

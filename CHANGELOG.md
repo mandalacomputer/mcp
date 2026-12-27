@@ -14,6 +14,35 @@ are wording changes, and they are behaviour changes in the way that matters.
 
 ## [Unreleased]
 
+### Fixed
+
+- `suspend_computer` refused with `503` `suspend_failed` and
+  `suspend_outcome: "not_started"` on a macOS computer says that nothing was
+  paused or saved, the computer is still running and the `idempotency_key` is
+  spent, so a retry needs a new key or none, instead of advising the same key.
+  So does any other `not_started` 503 that names an `operation_id`, without
+  saying the computer is running.
+- `suspend_computer` and `set_computer_secrets` say that a macOS computer with
+  any secret bound cannot be suspended (409, `secrets_bound`), and that a stop
+  and a start does not change that: stop it instead, or remove every binding and
+  boot it again first. They used to say that a stop and a start clears every 409
+  with reason `unsupported`, and that naming `revision_id` keeps the computer
+  suspendable, which is true only on Linux.
+- `create_computer`, `clone_computer` and `clone_snapshot` say what a full Mac
+  means (`503`, code `host_full`): nothing was created, waiting, stopping or
+  suspending does not help, and a macOS computer has to be deleted first. They
+  used to say to send the call again after a short wait.
+- `click` says that a macOS computer ignores `count` except for a left double or
+  triple click, and clicks once. The tool's description and its answer both
+  reported a multi-click there.
+- `press_key` says that `hold_seconds` is at most 10 on a macOS computer, which
+  refuses a longer hold; the limit elsewhere is still 30.
+- `update_computer` says that a macOS computer refuses every change it makes, a
+  rename included (reason `unsupported_on_macos`).
+- `get_account` says an account's Mac holds at most two computers, stopped and
+  suspended ones included, and that `remaining.kept_computers` does not take
+  that limit into account.
+
 ## [0.37.0] - 2026-12-23
 
 ### Fixed

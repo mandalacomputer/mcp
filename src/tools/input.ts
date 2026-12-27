@@ -1091,7 +1091,7 @@ export const registerInput: Registrar = (server, session) => {
           .max(P.MAX_CLICK_COUNT)
           .default(1)
           .describe(
-            `How many clicks, 1 to ${P.MAX_CLICK_COUNT}: 2 is a double click and 3 a triple click, on any button. The presses are paced as a double click's are, so the desktop sees one multi-click.`,
+            `How many clicks, 1 to ${P.MAX_CLICK_COUNT}: 2 is a double click and 3 a triple click, on any button. The presses are paced as a double click's are, so the desktop sees one multi-click. On a macOS computer only a left double click (2) and a left triple click (3) are multi-clicks: any other count above 1 is ignored there and clicks once.`,
           ),
         ...contextArg,
         modifiers,
@@ -1106,6 +1106,8 @@ export const registerInput: Registrar = (server, session) => {
         const body = P.clickBody(action, x, y, mods ?? [], repeat);
         const where = x === undefined ? 'where the pointer was' : `at ${x},${y}`;
         const did = repeat === undefined ? action : `${action} x${repeat}`;
+        const once =
+          repeat === undefined ? '' : ' (A macOS computer ignores this count and clicks once.)';
         if (afterAsked(after)) {
           return actAndLook(
             computer_id,
@@ -1118,10 +1120,10 @@ export const registerInput: Registrar = (server, session) => {
         }
         if (!context) {
           await post(computer_id, body, extra.signal);
-          return said(`${did} ${where}. Screenshot to see the result.`);
+          return said(`${did} ${where}.${once} Screenshot to see the result.`);
         }
         return withContext(
-          `${did} ${where}.`,
+          `${did} ${where}.${once}`,
           await postForContext(computer_id, body, extra.signal),
         );
       }),
@@ -1242,7 +1244,9 @@ export const registerInput: Registrar = (server, session) => {
           .positive()
           .max(30)
           .optional()
-          .describe('Hold the keys down this long instead of tapping them. Capped at 30s.'),
+          .describe(
+            'Hold the keys down this many seconds instead of tapping them: at most 30, and at most 10 on a macOS computer, which refuses a longer hold with a 400 and presses nothing.',
+          ),
         ...contextArg,
         ...afterArgs('Not with hold_seconds: a held key is refused with it.'),
       },

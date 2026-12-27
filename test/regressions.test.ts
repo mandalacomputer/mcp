@@ -3815,6 +3815,13 @@ describe('the tools our own prose tells a model to call', () => {
     'not_stopped',
     'disabled_reason',
     'egress_proxy',
+    // OPL-7988: a suspend's refusal codes on a macOS computer, the code of a
+    // create or clone on a full Mac, and the quota field get_account's Mac limit
+    // is not part of. Codes and a response field.
+    'suspend_failed',
+    'secrets_bound',
+    'host_full',
+    'kept_computers',
   ]);
 
   it('names only tools that exist', async () => {

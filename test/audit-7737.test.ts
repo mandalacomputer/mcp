@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { isTransient, macFull, outcomeUnknownOn503, UnavailableError } from '../src/errors.js';
 import { connect, installFakePlatform, SSH_SETTING } from './harness.js';
 
 let platform: ReturnType<typeof installFakePlatform>;
@@ -363,6 +364,101 @@ describe('SSH on a computer that cannot run it', () => {
   });
 });
 
+describe('a macOS suspend its guest did not answer', () => {
+  const body = { error: 'the guest did not answer', code: 'suspend_failed' };
+  const refused = { ...body, suspend_outcome: 'not_started' };
+  const suspend = async (answer: Record<string, unknown>, status = 503) => {
+    answering('POST', '/computers/vm-1/suspend', answer, status);
+    const res = await run('suspend_computer', { idempotency_key: 'key-sent' });
+    expect(res.isError).toBe(true);
+    return textOf(res);
+  };
+
+  it.each([
+    [{}, 'without an operation'],
+    [{ operation_id: 'op_0123456789abcdef' }, 'naming an operation'],
+  ])('is a refusal that did nothing and spent its key (%j, %s)', async (more, _case) => {
+    const text = await suspend({ ...refused, ...more });
+    expect(text).toContain('Nothing was paused or saved and the computer is still running');
+    expect(text).toContain('new idempotency_key (or none)');
+    expect(text).not.toContain('key-sent');
+    expect(text).not.toContain('same idempotency_key');
+    expect(text).not.toContain('unknown');
+    expect(text).not.toContain('MAY OR MAY NOT');
+    expect(text).not.toContain('may still be carrying out');
+  });
+
+  it('claims no state for another refusal that spent its key', async () => {
+    const text = await suspend({
+      error: 'x',
+      suspend_outcome: 'not_started',
+      operation_id: 'op_0123456789abcdef',
+    });
+    expect(text).toContain('refused before it began pausing or saving, but its idempotency_key');
+    expect(text).toContain('new idempotency_key (or none)');
+    expect(text).toContain('Call get_computer for its state first');
+    expect(text).not.toContain('still running');
+    expect(text).not.toContain('key-sent');
+    expect(text).not.toContain('same idempotency_key');
+  });
+
+  it('keeps the same key for a refusal that released it', async () => {
+    const text = await suspend({ error: 'x', suspend_outcome: 'not_started' });
+    expect(text).toContain('can be sent again with the same idempotency_key');
+    expect(text).toContain('key-sent');
+  });
+
+  it.each([503, 500])(
+    'is still an unknown outcome without suspend_outcome (%i)',
+    async (status) => {
+      const text = await suspend({ ...body, operation_id: 'op_1' }, status);
+      expect(text).toContain('whether it took effect is unknown');
+      expect(text).not.toContain('Nothing was paused or saved');
+    },
+  );
+});
+
+describe('a create or clone on a full Mac', () => {
+  const full = { error: 'this macOS host holds at most 2 computers', code: 'host_full' };
+  const cases: [tool: string, path: string, args: Record<string, unknown>, says: string][] = [
+    ['create_computer', '/computers', { template: 'macos' }, 'ask for less ram_mb'],
+    ['clone_computer', '/computers/vm-1/clone', {}, 'never the one being cloned'],
+    ['clone_snapshot', '/snapshots/snap-1/clone', { snapshot_id: 'snap-1' }, 'delete_snapshots'],
+  ];
+
+  it.each(cases)('%s says only deleting one makes room', async (tool, path, args, says) => {
+    answering('POST', path, full, 503);
+    const res = await run(tool, { ...args, idempotency_key: 'key-sent' });
+    expect(res.isError).toBe(true);
+    const text = textOf(res);
+    expect(text).toContain('NOTHING WAS CREATED');
+    expect(text).toContain('waiting, stopping or suspending a computer does not help');
+    expect(text).toContain(says);
+    expect(text).toContain("without the user's word");
+    expect(text).toContain('idempotency_key "key-sent" was released');
+    expect(text).not.toContain('after a short wait');
+    expect(text).not.toContain('see below for how to resend it');
+    expect(text).not.toContain('MAY OR MAY NOT');
+  });
+
+  it.each(cases)(
+    '%s keeps an unknown outcome that names an operation',
+    async (tool, path, args) => {
+      answering('POST', path, { ...full, operation_id: 'op_1' }, 503);
+      const text = textOf(await run(tool, args));
+      expect(text).toContain('whether it took effect is unknown');
+      expect(text).not.toContain('NOTHING WAS CREATED');
+    },
+  );
+
+  it('is a known outcome that is not worth repeating', () => {
+    const err = new UnavailableError('x', 503, full, undefined, { method: 'POST' });
+    expect(macFull(err)).toBe(true);
+    expect(outcomeUnknownOn503(err)).toBe(false);
+    expect(isTransient(err)).toBe(false);
+  });
+});
+
 describe('a macOS suspend its host has no disk space for', () => {
   const body = {
     error: "the host has too little free disk to save this computer's session",
@@ -406,13 +502,15 @@ describe('a macOS suspend its host has no disk space for', () => {
     };
     expect(key('suspend_computer')).toContain('send the same call again with the same key');
     expect(key('suspend_computer')).toContain(
-      'after a 507 with code insufficient_storage nothing was paused or saved and the key is spent',
+      'after a 507 with code insufficient_storage, or a 503 with code suspend_failed and suspend_outcome: not_started, nothing was paused or saved and the key is spent',
     );
     expect(key('stop_computer')).not.toContain('507');
     for (const file of ['../README.md', '../plugin/skills/mandala-computer/SKILL.md'])
       expect(
         readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\s+/g, ' '),
         file,
-      ).toContain('The exception is `suspend_computer` refused with `507` `insufficient_storage`');
+      ).toContain(
+        'The exceptions are `suspend_computer` refused on a macOS computer with `507` `insufficient_storage`, or with `503` `suspend_failed` and `suspend_outcome: "not_started"`: nothing was paused or saved and the key is spent, so use a new one, or none.',
+      );
   });
 });
