@@ -528,27 +528,28 @@ says what to do. The judgement it cannot make for you:
   `operation_id`: nothing may have been done (usually it was refused before
   being sent anywhere, which releases the key), so send the same call again with the SAME
   key — the platform carries it out, or answers `idempotency_outcome_unknown`,
-  and only then does the next case apply. The exception is `suspend_computer`
-  refused with `507` `insufficient_storage`: nothing was paused or saved and its
-  key is spent, so send it later with a new one, or none. After a `5xx` that
+  and only then does the next case apply. The exceptions are `suspend_computer`
+  refused on a macOS computer with `507` `insufficient_storage`, or with `503`
+  `suspend_failed` and `suspend_outcome: "not_started"`: nothing was paused or
+  saved and the key is spent, so use a new one, or none. After a `5xx` that
   names an `operation_id`, or `idempotency_outcome_unknown`: the key is spent,
-  and the call may still be under way on its host. For a start, stop, suspend, delete, move or
-  `update_computer`, read `get_computer` (and `get_operation` if the error
-  named one; a `pending` operation alone is no reason to wait, since it stays
-  pending for an hour), and if the step did not take effect, send it again
-  with a new key, or none. A restart is the exception: `get_computer` reads
-  `running` before and after one, so it cannot say whether the reset happened.
-  Read the operation (`get_operation`, or `list_operations` with the key):
-  `succeeded` means it happened, `running` means wait on it, and anything else
-  leaves it possibly done — ask the user before restarting again with a new
-  key, or none, since a second restart resets the guest again. For a create, a clone or a snapshot restore, read
-  its operation first (`get_operation` with the `operation_id` the error
-  named, or `list_operations` with the key); while it is `pending` or
-  `running`, wait with `wait_for_operation` and do not resend with any key.
-  Only once it is final as `failed` or no longer found, AND `list_computers`
-  (or `get_computer`) shows the step did not happen, send it again with a new
-  key, or none. A read, a `wait_for_computer`, a `screenshot` can simply be sent
-  again.
+  and the call may still be under way on its host. For a start, stop, suspend,
+  delete, move or `update_computer`, read `get_computer` (and `get_operation` if
+  the error named one; a `pending` operation alone is no reason to wait, since
+  it stays pending for an hour), and if the step did not take effect, send it
+  again with a new key, or none. A restart is the exception: `get_computer`
+  reads `running` before and after one, so it cannot say whether the reset
+  happened. Read the operation (`get_operation`, or `list_operations` with the
+  key): `succeeded` means it happened, `running` means wait on it, and anything
+  else leaves it possibly done — ask the user before restarting again with a new
+  key, or none, since a second restart resets the guest again. For a create, a
+  clone or a snapshot restore, read its operation first (`get_operation` with
+  the `operation_id` the error named, or `list_operations` with the key); while
+  it is `pending` or `running`, wait with `wait_for_operation` and do not resend
+  with any key. Only once it is final as `failed` or no longer found, AND
+  `list_computers` (or `get_computer`) shows the step did not happen, send it
+  again with a new key, or none. A read, a `wait_for_computer`, a `screenshot`
+  can simply be sent again.
 - **A 503 on a change is the same: it may or may not have happened.** A read
   answered 503 can be sent again shortly. A create, a command, a clone or a
   snapshot answered 503 is read back first — the sentence says so — because

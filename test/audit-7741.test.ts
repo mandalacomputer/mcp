@@ -91,6 +91,15 @@ describe('what each tool says', () => {
     ['wait_for_operation', undefined, 'a macOS create (running until its boot ends'],
     ['get_account', undefined, 'is at most remaining.configured_disk_gb'],
     ['get_account', undefined, 'a 402 can name more than this shows'],
+    ['update_computer', undefined, 'Not available on a macOS computer'],
+    ['press_key', 'hold_seconds', 'at most 30, and at most 10 on a macOS computer'],
+    ['click', 'count', 'any other count above 1 is ignored there and clicks once'],
+    ['set_computer_secrets', undefined, 'A macOS computer cannot be suspended while ANY secret'],
+    ['set_computer_secrets', undefined, 'and cannot be suspended (suspend_computer is refused)'],
+    ['create_computer', undefined, 'holds at most two, counting stopped, suspended and building'],
+    ['create_computer', undefined, 'waiting, stopping or suspending does not help'],
+    ['clone_computer', undefined, 'refused with 503 code host_full, which only deleting'],
+    ['clone_snapshot', undefined, 'refused with 503 code host_full, which only deleting'],
   ])('%s %s: %s', async (tool, arg, says) => {
     expect(words(await surface(), tool, arg)).toContain(says);
   });

@@ -211,7 +211,14 @@ describe('suspend_computer refusals', () => {
       '';
     await close();
     expect(description).toContain('Only a 409 with reason contention clears by waiting');
-    expect(description).toContain('reason unsupported clears only with a stop and a start');
+    expect(description).toContain(
+      'On Linux, reason unsupported clears only with a stop and a start',
+    );
+    expect(description).toContain(
+      'A macOS computer with any secret bound cannot be suspended at all: 409 with code secrets_bound',
+    );
+    expect(description).toContain('does not change that while a secret is bound');
+    expect(description).toContain('503 with code suspend_failed and suspend_outcome: not_started');
     expect(description).toContain('a 409 with no reason is unclassified');
     expect(description).not.toContain('refused with 409 for the states that clear');
     expect(description).toContain('lacks the disk space');

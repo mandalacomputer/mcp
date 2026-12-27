@@ -41,6 +41,21 @@ describe('click count and context', () => {
     await close();
   });
 
+  it('says a macOS computer clicks once for a count it ignores', async () => {
+    const once = 'A macOS computer ignores this count and clicks once.';
+    const { call, close } = await connect();
+    for (const context of [false, true]) {
+      for (const args of [
+        { button: 'right', count: 2 },
+        { x: 5, y: 6, count: 4 },
+      ])
+        expect(textOf(await call('click', { ...args, context }))).toContain(once);
+      for (const count of [1, 2, 3])
+        expect(textOf(await call('click', { x: 5, y: 6, count, context }))).not.toContain(once);
+    }
+    await close();
+  });
+
   it('refuses a count past ten before anything is sent', async () => {
     const inputs = () => platform.calls.filter((c) => c.path.endsWith('/input')).length;
     const { call, close } = await connect();

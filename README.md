@@ -494,18 +494,19 @@ computer stop by itself at that time, as `stop_computer` would; its disk is
 kept. It fires once and is then cleared. On create the time must be at least
 10 minutes and at most 366 days away; on `update_computer` it only has to be in
 the future, it goes alone — beside any other field it is refused before a
-request is sent — and `null` clears it. Send one spelling, not both.
-`get_computer` shows it as `ends_at`, and its summary says "stops by itself at
-…". A host that cannot keep an end time answers 409 with reason `unsupported`.
-An answer that does not confirm the end time asked for (no `ends_at`, a
-malformed or different one, or one still there after clearing it) is an error
-naming the computer; the computer is left as it is. A same-key retry answered
-with the first request's stored answer can only have an `ends_in_hours` end
-time checked to be no later than asked for, so it succeeds with a line saying
-the end time is UNCONFIRMED; read it back with `get_computer`. So does an
-answer with no `Date` header, which leaves only this machine's clock to check
-an `ends_in_hours` end time against. A clear is confirmed by the absence of
-`ends_at` in the answer.
+request is sent — and `null` clears it. Send one spelling, not both. A macOS
+computer refuses every `update_computer` change, an end time included, with 409
+and reason `unsupported_on_macos`. `get_computer` shows it as `ends_at`, and its
+summary says "stops by itself at …". A host that cannot keep an end time answers
+409 with reason `unsupported`. An answer that does not confirm the end time
+asked for (no `ends_at`, a malformed or different one, or one still there after
+clearing it) is an error naming the computer; the computer is left as it is. A
+same-key retry answered with the first request's stored answer can only have an
+`ends_in_hours` end time checked to be no later than asked for, so it succeeds
+with a line saying the end time is UNCONFIRMED; read it back with
+`get_computer`. So does an answer with no `Date` header, which leaves only this
+machine's clock to check an `ends_in_hours` end time against. A clear is
+confirmed by the absence of `ends_at` in the answer.
 
 **Delegating** — `run_agent`, `start_agent_run`, `run_agent_chat`, registered when a
 model key is present: `MANDALA_MODEL_KEY` on stdio, or the caller's own `X-Model-Key`
@@ -644,9 +645,10 @@ with. What to do next depends on who answered:
   incomplete — names none, and the platform releases its key. Call the same
   tool again with the same `idempotency_key`: the platform carries it out if
   the key was released, or answers `idempotency_outcome_unknown` if not, and
-  only then does the case below apply. The exception is `suspend_computer`
-  refused with `507` `insufficient_storage`: its key is spent, so use a new one,
-  or none.
+  only then does the case below apply. The exceptions are `suspend_computer`
+  refused on a macOS computer with `507` `insufficient_storage`, or with `503`
+  `suspend_failed` and `suspend_outcome: "not_started"`: nothing was paused or
+  saved and the key is spent, so use a new one, or none.
 - **The platform answered a `5xx` that names an `operation_id`**, or
   `idempotency_outcome_unknown`: the key is spent, and resending with it only
   answers `idempotency_outcome_unknown`.
@@ -684,19 +686,27 @@ with. What to do next depends on who answered:
 A `suspend_computer` refusal (400, 409 or 503) says whether saving began. With
 `suspend_outcome: "not_started"` this attempt was refused before it began
 pausing or saving, so the same call can be sent again with the same
-`idempotency_key`. It does not say the computer is running: it may be stopped,
-or still paused from an earlier attempt (for example held for disk-space
-recovery, where `stop_computer` discards the paused session), so the answer
-points at `get_computer` for its state. Without it, the session may already
-have been saved: read `get_computer` before any other lifecycle action,
-because `stop_computer` discards a saved session. For embedders,
-`suspendNotStarted` reads the field. Of a suspend's 409s, only reason
-`contention` clears by waiting: `unsupported` needs a stop and a start, and
-one with no reason is unclassified. A 503 can also be the host lacking disk
-space to save the memory. On a macOS computer that is a 507 with code
-`insufficient_storage`: nothing was paused or saved and it is still running, so
-try later with a new `idempotency_key` (or none), or stop it if ending its
-session is acceptable.
+`idempotency_key`, except on a macOS computer's `503` `suspend_failed`, which
+spends the key. It does not say the computer is running: it may be stopped, or
+still paused from an earlier attempt (for example held for disk-space recovery,
+where `stop_computer` discards the paused session), so the answer points at
+`get_computer` for its state. Without it, the session may already have been
+saved: read `get_computer` before any other lifecycle action, because
+`stop_computer` discards a saved session. For embedders, `suspendNotStarted`
+reads the field. Of a suspend's 409s, only reason `contention` clears by
+waiting. On Linux, `unsupported` needs a stop and a start (or a host repair by
+support), and one with no reason is unclassified. A macOS computer with any
+secret bound cannot be suspended at all (code `secrets_bound`, reason
+`unsupported`), and a stop and a start does not change that while a secret is
+bound: stop it instead, which ends its session, or remove every binding with
+`set_computer_secrets` and stop and start it first. A 503 can also be the host
+lacking disk space to save the memory. On a macOS computer that is a 507 with
+code `insufficient_storage`: nothing was paused or saved and it is still
+running, so try later with a new `idempotency_key` (or none), or stop it if
+ending its session is acceptable. A macOS computer whose guest, or the service
+that runs it, did not answer is refused with `503` `suspend_failed` and
+`suspend_outcome: "not_started"`: likewise nothing was paused or saved, it is
+still running, and the retry needs a new `idempotency_key` (or none).
 
 Keys last 24 hours.
 
@@ -806,16 +816,20 @@ says whether this account may create Windows computers, which an administrator
 grants per account and no plan includes; `capabilities.macos` says
 whether this account may create macOS computers (`os: "macos"`), which are
 available on request rather than with a plan, and reads `false` against a
-platform that does not send it. Configured CPU and
-disk include kept computers regardless of power state; running or reserved RAM
-includes current reservations. Kept template builds share the disk pool:
-`usage.kept_build_gb` is their nominal GB, `remaining.configured_disk_gb` leaves
-them out, and the answer states the most room a create or disk resize has
-(`remaining.configured_disk_gb` minus `usage.kept_build_gb`). A `null`
-`kept_build_gb` means build history is unread, so that room is unknown and a
-create or disk growth can be refused with 503 until it is read; the field is
-absent from a platform that predates it. CPU, MB, GB and snapshot bytes retain the API's
-units. `get_usage` separately reports historical metered consumption over time.
+platform that does not send it. The account's Mac holds at most two computers,
+stopped and suspended ones included, and `remaining.kept_computers` does not
+take that into account: when the Mac is full, another macOS create or clone is
+refused until one of them is deleted, and stopping or suspending one makes no
+room. Configured CPU and disk include kept computers regardless of power state;
+running or reserved RAM includes current reservations. Kept template builds
+share the disk pool: `usage.kept_build_gb` is their nominal GB,
+`remaining.configured_disk_gb` leaves them out, and the answer states the most
+room a create or disk resize has (`remaining.configured_disk_gb` minus
+`usage.kept_build_gb`). A `null` `kept_build_gb` means build history is unread,
+so that room is unknown and a create or disk growth can be refused with 503
+until it is read; the field is absent from a platform that predates it. CPU, MB,
+GB and snapshot bytes retain the API's units. `get_usage` separately reports
+historical metered consumption over time.
 
 Quota is **advisory**: `observed_at` is an observation time, not a reservation or
 consistency token. Later create, resize, start or snapshot requests can still be

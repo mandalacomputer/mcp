@@ -7,7 +7,9 @@ import {
   codeAdvice,
   GatewayTimeoutError,
   isTransient,
+  MAC_FULL_ADVICE,
   MandalaError,
+  macFull,
   messageFromBody,
   NOT_PLATFORM_JSON_MESSAGE,
   OriginResponseError,
@@ -337,8 +339,9 @@ export function errorLine(err: unknown): string {
  * `TRIAL_UNAVAILABLE`), which did nothing either. And a clipboard write the
  * guest agent was too busy to take, which the platform documents as safe to
  * send again with the same text, and a window action the host was too busy to
- * send at all. A template build refused with `store_not_encrypted` is left to
- * the code's own advice: nothing was sent.
+ * send at all. And a create or clone on a full Mac, which created nothing. A
+ * template build refused with `store_not_encrypted` is left to the code's own
+ * advice: nothing was sent.
  */
 export function unavailableAdvice(err: APIError): string | undefined {
   if (!(err instanceof UnavailableError)) return undefined;
@@ -346,6 +349,7 @@ export function unavailableAdvice(err: APIError): string | undefined {
   if (clipboardWriteBusy(err)) return clipboardWriteBusyAdvice(err.retryAfterMs);
   if (windowActionBusy(err)) return windowActionBusyAdvice(err.retryAfterMs);
   if (trialUnavailable(err)) return trialUnavailableAdvice(err);
+  if (macFull(err)) return MAC_FULL_ADVICE;
   // The code's own advice, which knows nothing was sent: leave it to codeAdvice.
   if (buildStoreNotEncrypted(err)) return undefined;
   return outcomeUnknownOn503(err)
