@@ -139,7 +139,7 @@ const point = {
     .int()
     .optional()
     .describe(
-      'Leave x and y out to act where the pointer already is. Both or neither — half a coordinate is refused rather than completed with a zero. On a macOS computer leaving them out is refused until something has moved the pointer: give x and y.',
+      'Leave x and y out to act where the pointer already is. Both or neither — half a coordinate is refused rather than completed with a zero. On a macOS computer that is where a tool last put the pointer, not where a person has since moved it, and it is refused until a tool has: give x and y.',
     ),
   y: z.number().int().optional(),
 };
@@ -1284,7 +1284,7 @@ export const registerInput: Registrar = (server, session) => {
     {
       title: 'Scroll',
       description:
-        'Turn the wheel. With no coordinate it scrolls whatever is under the pointer (on a macOS computer that is refused until something has moved the pointer: give x and y); with one it scrolls what is at that point. screenshot: true acts and looks in one call: the picture is taken about 0.7 s after the scroll.',
+        'Turn the wheel. With no coordinate it scrolls whatever is under the pointer (on a macOS computer that is where a tool last put it, not where a person has since moved it, and it is refused until a tool has: give x and y); with one it scrolls what is at that point. screenshot: true acts and looks in one call: the picture is taken about 0.7 s after the scroll.',
       inputSchema: {
         ...idArg,
         direction: z.enum(P.SCROLL_DIRECTIONS),
